@@ -62,8 +62,8 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
         <Input placeholder="Search repositories…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button variant="secondary" onClick={() => void refresh()} title={`Cached ${relativeTime(q.data.cachedAt)}`}>Refresh</Button>
       </div>
-      <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800" role="listbox">
-        {items.length === 0 && <li className="px-3 py-4 text-sm text-slate-500">No matching repositories.</li>}
+      <ul className="max-h-72 divide-y divide-white/50 overflow-y-auto rounded-xl border border-white/60 dark:divide-white/10 dark:border-white/10" role="listbox">
+        {items.length === 0 && <li className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">No matching repositories.</li>}
         {items.map((r) => {
           const blocked = r.archived ? 'archived' : needPush && !r.permissions.push ? 'no write access' : null;
           return (
@@ -75,7 +75,7 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
                 disabled={!!blocked}
                 onClick={() => onChange(r)}
                 className={cn('flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50',
-                  value === r.githubId ? 'bg-brand-50 dark:bg-brand-800/30' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50')}
+                  value === r.githubId ? 'bg-brand-50 dark:bg-brand-800/30' : 'hover:bg-white/40 dark:hover:bg-white/5')}
               >
                 <span className="min-w-0 truncate font-mono">{r.fullName}</span>
                 <span className="flex shrink-0 gap-1">
@@ -136,7 +136,7 @@ export function BranchPicker({ credentialId, githubId, branches, ownership, valu
         <Alert kind="info">The destination is not yours, so backups go to branches named <code>{SHARED_PREFIX}…</code>. GitVault never touches the other branches there.</Alert>
       )}
       <Input placeholder="Filter branches…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+      <div className="max-h-96 divide-y divide-white/50 overflow-y-auto rounded-xl border border-white/60 dark:divide-white/10 dark:border-white/10">
         {items.map((b) => {
           const m = selected.get(b.name);
           const idx = value.findIndex((x) => x.source === b.name);
@@ -146,11 +146,11 @@ export function BranchPicker({ credentialId, githubId, branches, ownership, valu
                 <input type="checkbox" checked={!!m} disabled={!b.selectable && !m} onChange={() => toggle(b.name)} />
                 <span className="truncate font-mono">{b.name}</span>
                 {b.isDefault && <Badge tone="blue">default</Badge>}
-                {b.reason && <span className="text-xs text-slate-500">{b.reason}</span>}
+                {b.reason && <span className="text-xs text-slate-600 dark:text-slate-400">{b.reason}</span>}
               </label>
               {m && (
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-400">→</span>
+                  <span className="text-slate-500">→</span>
                   <Input className="h-8 w-56 font-mono" value={m.destination} onChange={(e) => setDest(b.name, e.target.value)} aria-label={`Destination for ${b.name}`} aria-invalid={idx >= 0 && !!issues?.[idx]} />
                 </div>
               )}
@@ -158,9 +158,9 @@ export function BranchPicker({ credentialId, githubId, branches, ownership, valu
             </div>
           );
         })}
-        {items.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">No branches.</p>}
+        {items.length === 0 && <p className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">No branches.</p>}
       </div>
-      <p className="text-xs text-slate-500">{value.length} selected. Each run copies the whole branch history (including teammates' commits), fast-forward only.</p>
+      <p className="text-xs text-slate-600 dark:text-slate-400">{value.length} selected. Each run copies the whole branch history (including teammates' commits), fast-forward only.</p>
     </div>
   );
 }
@@ -190,7 +190,7 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
             {PRESETS.map((m) => <option key={m} value={m}>{m >= 1440 ? `${m / 1440} day` : `${m / 60} hour${m === 60 ? '' : 's'}`}</option>)}
             {!PRESETS.includes(value.minutes) && <option value="custom">{value.minutes} minutes</option>}
           </Select>
-          <span className="text-slate-500">or</span>
+          <span className="text-slate-600 dark:text-slate-400">or</span>
           <Input type="number" min={15} max={10080} className="h-9 w-24" value={value.minutes}
             onChange={(e) => onChange({ kind: 'interval', minutes: Number(e.target.value) || 15 })} aria-label="Minutes" /> minutes
         </div>
@@ -205,7 +205,7 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Input className="h-9 w-48 font-mono" value={value.expression} onChange={(e) => onChange({ ...value, expression: e.target.value })} aria-label="Cron expression" />
           <Input className="h-9 w-56" value={value.tz} onChange={(e) => onChange({ ...value, tz: e.target.value })} aria-label="Time zone" />
-          <span className="text-xs text-slate-500">minute hour day month weekday; at most every 15 minutes</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">minute hour day month weekday; at most every 15 minutes</span>
         </div>
       )}
     </div>

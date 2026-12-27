@@ -24,7 +24,7 @@ export function localBranches(s: LocalSourceState): { name: string; isDefault: b
 
 function Choice({ checked, onChange, title, children }: { checked: boolean; onChange: () => void; title: string; children: ReactNode }) {
   return (
-    <label className={cn('flex cursor-pointer gap-3 rounded-md border p-3 text-sm', checked ? 'border-brand-600 bg-brand-50 dark:bg-brand-800/20' : 'border-slate-200 dark:border-slate-800')}>
+    <label className={cn('flex cursor-pointer gap-3 rounded-xl border p-3 text-sm', checked ? 'border-brand-600 bg-brand-50 dark:bg-brand-800/20' : 'border-white/60 dark:border-white/10')}>
       <input type="radio" className="mt-1" checked={checked} onChange={onChange} />
       <span><b>{title}</b><span className="block text-slate-600 dark:text-slate-400">{children}</span></span>
     </label>

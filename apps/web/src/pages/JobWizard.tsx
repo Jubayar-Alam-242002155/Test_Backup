@@ -113,7 +113,7 @@ export function JobWizardPage() {
         {STEPS.map((s, i) => (
           <li key={s}>
             <button type="button" disabled={i > step} onClick={() => setStep(i)}
-              className={cn('rounded-full px-3 py-1', i === step ? 'bg-brand-700 text-white' : i < step ? 'bg-brand-100 text-brand-800 dark:bg-brand-800/40 dark:text-brand-100' : 'bg-slate-100 text-slate-500 dark:bg-slate-800')}>
+              className={cn('rounded-full px-3 py-1', i === step ? 'bg-brand-700 text-white' : i < step ? 'bg-brand-100 text-brand-800 dark:bg-brand-800/40 dark:text-brand-300' : 'bg-white/60 text-slate-600 dark:text-slate-400 dark:bg-white/10')}>
               {i + 1}. {s}
             </button>
           </li>
@@ -173,7 +173,7 @@ export function JobWizardPage() {
             <Field label="Job name" htmlFor="name"><Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} /></Field>
             <Field label="Schedule">
               <ScheduleEditor value={schedule} onChange={setSchedule} />
-              {v?.derived.nextRuns && <p className="text-xs text-slate-500">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
+              {v?.derived.nextRuns && <p className="text-xs text-slate-600 dark:text-slate-400">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
             </Field>
             <Field label="Who authorized this backup?" htmlFor="auth" hint='Required. e.g. "Me — my own repository" or "Team lead, email 2026-12-01".'>
               <Input id="auth" value={authorizedBy} onChange={(e) => setAuthorizedBy(e.target.value)} maxLength={200} />
@@ -181,7 +181,7 @@ export function JobWizardPage() {
             <Field label="Note (optional)" htmlFor="note"><Textarea id="note" rows={2} value={authorizationNote} onChange={(e) => setAuthorizationNote(e.target.value)} maxLength={2000} /></Field>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={runImmediately} onChange={(e) => setRunImmediately(e.target.checked)} /> Run the first backup right away</label>
 
-            <div className="rounded-md bg-slate-50 p-4 text-sm dark:bg-slate-800/50">
+            <div className="rounded-md bg-white/40 p-4 text-sm dark:bg-white/5">
               <p className="font-medium">Summary</p>
               <p className="mt-1 font-mono text-xs">{sourceKind === 'local' ? local.info?.path : sourceName} → {destKind === 'git' ? gitDest.checked?.url : destName}</p>
               <ul className="mt-2 space-y-0.5 font-mono text-xs">{mappings.map((m) => <li key={m.source}>{m.source} → {m.destination}</li>)}</ul>
@@ -198,7 +198,7 @@ export function JobWizardPage() {
         )}
         {saveError && <div className="mt-5"><Alert kind="error" title="Could not create the job">{saveError}</Alert></div>}
 
-        <div className="mt-6 flex justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="mt-6 flex justify-between border-t border-white/60 pt-4 dark:border-white/10">
           <Button variant="secondary" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>
           {step < 3 ? (
             <Button disabled={!canNext} onClick={() => setStep(step + 1)}>Next</Button>

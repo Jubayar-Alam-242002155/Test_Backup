@@ -80,15 +80,15 @@ function BackupCard() {
   const download = async () => {
     setError(null); setBusy(true);
     try {
-      await downloadPost('/system/backup', { password }, 'gitvault-backup.sqlite');
+      await downloadPost('/system/backup', { password }, 'gitvault-backup.sql');
       setOpen(false); setPassword('');
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
   return (
     <Card title="GitVault database backup">
       <div className="space-y-3 text-sm text-slate-600 dark:text-slate-400">
-        <p>Downloads GitVault's own configuration: jobs, run history and <b>encrypted</b> tokens. Your Git backups live on GitHub and are not part of this file.</p>
-        <p>To restore it you also need the master key file, so keep a copy of the key somewhere safe and separate from this file.</p>
+        <p>Downloads GitVault's own data from MySQL as a <code>.sql</code> file: jobs, run history and <b>encrypted</b> tokens. Your Git backups live in their repositories and are not part of this file.</p>
+        <p>To restore: start GitVault once on an empty database (it creates the tables), stop it, then import the file in phpMyAdmin (Import tab). You also need the master key file, so keep a copy of it somewhere safe and separate from this file.</p>
         <Button variant="secondary" onClick={() => setOpen(true)}>Download backup…</Button>
       </div>
       <Modal open={open} onClose={() => setOpen(false)} title="Confirm your password"
@@ -114,7 +114,7 @@ function AuditCard() {
               <Td className="font-mono text-xs">{a.action}</Td>
               <Td className="text-xs">{a.targetType ? `${a.targetType} #${a.targetId}` : '—'}</Td>
               <Td className="font-mono text-xs">{a.ip ?? '—'}</Td>
-              <Td className="max-w-xs truncate font-mono text-xs text-slate-500" >{a.details ? JSON.stringify(a.details) : ''}</Td>
+              <Td className="max-w-xs truncate font-mono text-xs text-slate-600 dark:text-slate-400" >{a.details ? JSON.stringify(a.details) : ''}</Td>
             </tr>
           ))}
         </Table>

@@ -47,10 +47,10 @@ function StepLog({ runId }: { runId: number }) {
   return (
     <div ref={box} className="max-h-96 overflow-y-auto rounded-md bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-200">
       {error && <p className="text-red-400">{error}</p>}
-      {steps.length === 0 && <p className="text-slate-500">No log entries yet.</p>}
+      {steps.length === 0 && <p className="text-slate-600 dark:text-slate-400">No log entries yet.</p>}
       {steps.map((s) => (
         <div key={s.seq} className="flex gap-3">
-          <span className="shrink-0 text-slate-500">{new Date(s.at).toLocaleTimeString()}</span>
+          <span className="shrink-0 text-slate-600 dark:text-slate-400">{new Date(s.at).toLocaleTimeString()}</span>
           <span className={cn('whitespace-pre-wrap break-all', s.level === 'error' && 'text-red-400', s.level === 'warn' && 'text-amber-300')}>{s.message}</span>
         </div>
       ))}
@@ -84,19 +84,19 @@ export function RunDetailPage() {
           {[
             ['Queued', dateTime(r.queuedAt)], ['Started', dateTime(r.startedAt)], ['Finished', dateTime(r.finishedAt)], ['Duration', duration(r.durationMs)],
           ].map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs text-slate-500">{k}</div><div className="mt-0.5 font-medium">{v}</div>
+            <div key={k} className="glass rounded-2xl px-3 py-2">
+              <div className="text-xs text-slate-600 dark:text-slate-400">{k}</div><div className="mt-0.5 font-medium">{v}</div>
             </div>
           ))}
         </div>
 
         <Card title="Branches">
-          {r.branches.length === 0 ? <p className="text-sm text-slate-500">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (
+          {r.branches.length === 0 ? <p className="text-sm text-slate-600 dark:text-slate-400">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (
             <Table head={['Branch', 'Result', 'Commits', 'Before → after', 'Verified']}>
               {r.branches.map((b) => (
                 <tr key={b.sourceBranch}>
                   <Td>
-                    <span className="font-mono">{b.sourceBranch}</span> <span className="text-slate-400">→</span> <span className="font-mono">{b.destinationBranch}</span>
+                    <span className="font-mono">{b.sourceBranch}</span> <span className="text-slate-500">→</span> <span className="font-mono">{b.destinationBranch}</span>
                     {b.explanation && <p className="mt-1 max-w-xl text-xs text-slate-600 dark:text-slate-400">{b.explanation}</p>}
                     {b.error && <p className="mt-1 text-xs text-red-600">{b.error.message}</p>}
                     {b.warnings.map((w) => <p key={w} className="mt-1 text-xs text-amber-700 dark:text-amber-400">{WARNING_TEXT[w]}</p>)}
@@ -112,7 +112,7 @@ export function RunDetailPage() {
         </Card>
 
         <Card title="Log"><StepLog runId={r.id} key={r.state === 'queued' ? 'q' : 'r'} /></Card>
-        {r.previousRunId && <p className="text-sm text-slate-500">Previous attempt: <Link to={`/runs/${r.previousRunId}`} className="underline">run #{r.previousRunId}</Link></p>}
+        {r.previousRunId && <p className="text-sm text-slate-600 dark:text-slate-400">Previous attempt: <Link to={`/runs/${r.previousRunId}`} className="underline">run #{r.previousRunId}</Link></p>}
       </div>
     </>
   );

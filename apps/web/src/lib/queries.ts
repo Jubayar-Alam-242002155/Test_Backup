@@ -37,7 +37,12 @@ export const useJob = (id: number) => useQuery({
   queryKey: keys.job(id),
   queryFn: () => api.get<JobDetail>(`/jobs/${id}`),
   // While a backup is queued/running, refresh so branch status and health update by themselves.
-  refetchInterval: (q) => (q.state.data?.lastRun && (q.state.data.lastRun.state === 'queued' || q.state.data.lastRun.state === 'running') ? 2_000 : 30_000),
+  // Watched folders can start a backup at any moment (the worker checks them every minute): refresh more often.
+  refetchInterval: (q) => {
+    const d = q.state.data;
+    if (d?.lastRun && (d.lastRun.state === 'queued' || d.lastRun.state === 'running')) return 2_000;
+    return d?.localSource?.watchChanges && d.enabled ? 5_000 : 30_000;
+  },
 });
 
 export interface RunFilter { jobId?: number; state?: string; limit?: number }
