@@ -56,6 +56,8 @@ export async function launchChrome(chromePath, profileDir, port) {
   const api = {
     consoleErrors,
     evaluate,
+    /** Forces the light or dark colour scheme (headless Chrome follows the OS otherwise). */
+    colorScheme: (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }),
     waitFor,
     goto: async (url) => { await send('Page.navigate', { url }); await waitFor(`document.readyState === 'complete'`, 'page load'); },
     waitText: (text, timeoutMs) => waitFor(`document.body.innerText.includes(${js(text)})`, `text "${text}"`, timeoutMs),

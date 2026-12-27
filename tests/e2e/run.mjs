@@ -18,6 +18,17 @@ if (!chromePath) { console.error('Chrome not found (set CHROME_PATH).'); process
 if (!existsSync(join(root, 'dist/server/main.mjs')) || !existsSync(join(root, 'dist/web/index.html'))) { console.error('Run `npm run build` first.'); process.exit(2); }
 
 const tmp = mkdtempSync(join(tmpdir(), 'gitvault-e2e-'));
+// A throwaway MySQL database on the local server (DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD, default root@127.0.0.1).
+const dbEnv = {
+  DB_HOST: process.env.DB_HOST ?? '127.0.0.1', DB_PORT: process.env.DB_PORT ?? '3306',
+  DB_USERNAME: process.env.DB_USERNAME ?? 'root', DB_PASSWORD: process.env.DB_PASSWORD ?? '',
+  DB_DATABASE: `gitvault_e2e_${process.pid}`,
+};
+async function dropE2eDatabase() {
+  const { default: mysql } = await import('mysql2/promise');
+  const conn = await mysql.createConnection({ host: dbEnv.DB_HOST, port: Number(dbEnv.DB_PORT), user: dbEnv.DB_USERNAME, password: dbEnv.DB_PASSWORD });
+  try { await conn.query('DROP DATABASE IF EXISTS ??', [dbEnv.DB_DATABASE]); } finally { await conn.end(); }
+}
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.test', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.test', GIT_CONFIG_GLOBAL: '/dev/null' } }).trim();
 const head = (bare, branch) => { try { return execFileSync('git', ['rev-parse', '--verify', '-q', `refs/heads/${branch}`], { cwd: bare, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
 const procs = [];
@@ -65,13 +76,13 @@ async function main() {
   const env = {
     ...process.env,
     GITVAULT_PORT: String(port), GITVAULT_BIND_HOST: '127.0.0.1', GITVAULT_ALLOWED_HOSTS: `127.0.0.1:${port}`,
-    GITVAULT_DB_PATH: join(tmp, 'data', 'gitvault.sqlite'), GITVAULT_MIRRORS_DIR: join(tmp, 'mirrors'),
+    ...dbEnv, GITVAULT_MIRRORS_DIR: join(tmp, 'mirrors'),
     GITVAULT_MASTER_KEY_FILE: keyFile, GITVAULT_MIN_FREE_DISK_MB: '0', GITVAULT_LOG_LEVEL: 'warn',
     GITVAULT_GITHUB_API_URL: `http://127.0.0.1:${fake.port}`, GITVAULT_GITHUB_WEB_URL: `file://${gh}`, GITVAULT_GIT_ALLOWED_PROTOCOLS: 'file', GITVAULT_LOCAL_ROOTS: tmp,
   };
   mkdirSync(join(tmp, 'data'), { recursive: true });
   for (const p of ['server', 'worker']) {
-    const child = spawn(process.execPath, [join(root, `dist/${p}/main.mjs`)], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+    const child = spawn(process.execPath, [join(root, `dist/${p}/main.mjs`)], { env, cwd: tmp, stdio: ['ignore', 'inherit', 'inherit'] });
     procs.push(child);
   }
   const base = `http://127.0.0.1:${port}`;
@@ -80,6 +91,7 @@ async function main() {
 
   chrome = await launchChrome(chromePath, join(tmp, 'chrome'), 19000 + Math.floor(Math.random() * 1000));
   const c = chrome;
+  if (process.env.E2E_COLOR_SCHEME) await c.colorScheme(process.env.E2E_COLOR_SCHEME); // light | dark
 
   // ---- 1. first-run setup
   await c.goto(base);
@@ -220,9 +232,33 @@ async function main() {
   await c.waitText('New commits', 15_000);
   log('new commit in the folder backed up automatically by the watcher (trigger "New commits")');
 
+  // ---- 10b. search jobs and runs, then delete a job (its backup repository must stay intact)
+  await c.click('Jobs');
+  await c.waitText('acme/api backup');
+  await c.type('input[aria-label="Search jobs"]', 'work');
+  await c.evaluate(`new Promise((r) => setTimeout(r, 300))`);
+  if (await c.hasText('acme/api backup')) throw new Error('job search did not filter the list');
+  await c.waitText('work backup');
+  await shot('jobs-search');
+  const backupBefore = head(localBackup, 'main');
+  await c.evaluate(`document.querySelector('[aria-label="Delete work backup"]').click()`);
+  await c.waitText('Type the job name to confirm');
+  await c.type('#confirm-delete', 'work backup');
+  await shot('delete-job');
+  await c.click('Delete job');
+  await c.waitText('No jobs match', 15_000);
+  if (head(localBackup, 'main') !== backupBefore) throw new Error('deleting the job changed the backup repository!');
+  await c.click('Run history');
+  await c.type('input[aria-label="Search runs"]', 'acme');
+  await c.waitText('acme/api backup');
+  if (await c.hasText('work backup')) throw new Error('runs of the deleted job are still listed');
+  log('job search, run search and job delete work; the backup repository was left intact');
+
   // ---- 10. settings + logout
   await c.click('Settings');
   await c.waitText('Audit log');
+  const activeTab = await c.evaluate(`document.querySelector('nav [aria-current=page]')?.innerText.trim()`);
+  if (activeTab !== 'Settings') throw new Error(`the nav marks "${activeTab}" as the current page on Settings`);
   await shot('settings');
   await c.click('Log out');
   await c.waitText('Sign in to GitVault');
@@ -238,5 +274,11 @@ main()
   .finally(() => {
     chrome?.close();
     for (const p of procs) p.kill('SIGTERM');
-    setTimeout(() => { if (!(process.env.E2E_KEEP && process.exitCode)) rmSync(tmp, { recursive: true, force: true }); process.exit(); }, 1500);
+    setTimeout(async () => {
+      if (!(process.env.E2E_KEEP && process.exitCode)) {
+        rmSync(tmp, { recursive: true, force: true });
+        await dropE2eDatabase().catch((e) => console.error('could not drop the e2e database:', e.message));
+      }
+      process.exit();
+    }, 1500);
   });
