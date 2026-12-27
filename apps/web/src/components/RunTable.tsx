@@ -8,10 +8,10 @@ export function RunTable({ runs, showJob = true }: { runs: RunSummary[]; showJob
   return (
     <Table head={['Run', ...(showJob ? ['Job'] : []), 'State', 'Started', 'Duration', 'Result']}>
       {runs.map((r) => (
-        <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+        <tr key={r.id} className="transition-colors hover:bg-white/40 dark:hover:bg-white/5">
           <Td>
-            <Link to={`/runs/${r.id}`} className="font-medium text-brand-700 hover:underline dark:text-brand-100">#{r.id}</Link>
-            <div className="text-xs text-slate-500">{TRIGGER_TEXT[r.trigger]}{r.attempt > 1 ? ` · attempt ${r.attempt}` : ''}</div>
+            <Link to={`/runs/${r.id}`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">#{r.id}</Link>
+            <div className="text-xs text-slate-600 dark:text-slate-400">{TRIGGER_TEXT[r.trigger]}{r.attempt > 1 ? ` · attempt ${r.attempt}` : ''}</div>
           </Td>
           {showJob && <Td><Link to={`/jobs/${r.jobId}`} className="hover:underline">{r.jobName}</Link></Td>}
           <Td><RunStateBadge state={r.state} /></Td>

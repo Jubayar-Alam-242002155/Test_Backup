@@ -3,14 +3,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { createCredentialRequest, type CreateCredentialRequest, type Credential } from '@gitvault/contracts';
-import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader } from '../components/ui';
+import { Icon } from '../components/icons';
+import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, SearchInput } from '../components/ui';
 import { api, ApiError, applyFieldErrors, errorMessage } from '../lib/api';
 import { dateTime, relativeTime } from '../lib/format';
 import { keys, useCredentials } from '../lib/queries';
 
 function TokenHelp() {
   return (
-    <details className="rounded-md border border-slate-200 px-4 py-3 text-sm dark:border-slate-800">
+    <details className="rounded-xl border border-white/60 px-4 py-3 text-sm dark:border-white/10">
       <summary className="cursor-pointer font-medium">How do I create a token?</summary>
       <div className="mt-3 space-y-2 text-slate-600 dark:text-slate-400">
         <p>On GitHub: <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>.</p>
@@ -118,7 +119,7 @@ function CredentialCard({ c }: { c: Credential }) {
   const remove = useMutation({ mutationFn: () => api.delete(`/credentials/${c.id}`), onSuccess: done, onError: (e) => setMsg({ kind: 'error', text: errorMessage(e) }) });
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="glass rounded-2xl p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           {renaming ? (
@@ -128,7 +129,7 @@ function CredentialCard({ c }: { c: Credential }) {
               <Button size="sm" variant="ghost" onClick={() => { setRenaming(false); setLabel(c.label); }}>Cancel</Button>
             </form>
           ) : <p className="font-medium">{c.label}</p>}
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             GitHub user <b className="text-slate-700 dark:text-slate-300">{c.githubLogin}</b> · {c.tokenType} token ending in <code>…{c.tokenLast4}</code>
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -143,7 +144,7 @@ function CredentialCard({ c }: { c: Credential }) {
           <Button size="sm" variant="secondary" loading={revalidate.isPending} onClick={() => { setMsg(null); revalidate.mutate(); }}>Test</Button>
           <Button size="sm" variant="secondary" onClick={() => setRotating(true)}>Replace token</Button>
           <Button size="sm" variant="ghost" onClick={() => setRenaming(true)}>Rename</Button>
-          <Button size="sm" variant="ghost" className="text-red-600" loading={remove.isPending}
+          <Button size="sm" variant="ghost" className="text-red-700 dark:text-red-400" loading={remove.isPending}
             onClick={() => { setMsg(null); if (confirm(`Delete credential "${c.label}"? The token is erased from GitVault.`)) remove.mutate(); }}>Delete</Button>
         </div>
       </div>
@@ -156,13 +157,22 @@ function CredentialCard({ c }: { c: Credential }) {
 export function CredentialsPage() {
   const q = useCredentials();
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const shown = (q.data ?? []).filter((c) => !term || `${c.label} ${c.githubLogin} ${c.tokenType} ${c.tokenLast4}`.toLowerCase().includes(term));
   return (
     <>
-      <PageHeader title="Credentials" subtitle="GitHub tokens GitVault uses to read sources and write backups." actions={<Button onClick={() => setAdding(true)}>Add token</Button>} />
+      <PageHeader title="Credentials" subtitle="GitHub tokens GitVault uses to read sources and write backups." actions={<Button onClick={() => setAdding(true)}><Icon name="plus" />Add token</Button>} />
       {q.isPending ? <Loading /> : q.isError ? <Alert kind="error">{errorMessage(q.error)}</Alert>
         : q.data.length === 0 ? (
           <Card><Empty title="No tokens yet"><p>Add one token that can read your source repositories and one that can write to your backup repositories (it can be the same token).</p></Empty></Card>
-        ) : <div className="space-y-3">{q.data.map((c) => <CredentialCard key={c.id} c={c} />)}</div>}
+        ) : (
+          <>
+            <SearchInput value={search} onChange={setSearch} placeholder="Search by label or GitHub user" label="Search credentials" className="mb-4 max-w-md" />
+            {shown.length === 0 ? <Empty title="No tokens match">Try another search.</Empty>
+              : <div className="space-y-3">{shown.map((c) => <CredentialCard key={c.id} c={c} />)}</div>}
+          </>
+        )}
       <Modal open={adding} onClose={() => setAdding(false)} title="Add a GitHub token">
         <AddCredential onDone={() => setAdding(false)} />
       </Modal>
