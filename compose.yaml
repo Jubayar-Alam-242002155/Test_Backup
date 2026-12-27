@@ -1,6 +1,8 @@
 # GitVault on your PC: open http://127.0.0.1:8080 (or http://localhost:8080).
 # First time:  mkdir -p secrets && head -c 32 /dev/urandom | base64 > secrets/master_key && chmod 600 secrets/master_key
-# Then:        docker compose up -d --build
+#              echo "DB_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')" > .env.docker
+# Then:        docker compose --env-file .env.docker up -d --build
+# phpMyAdmin (optional): docker compose --env-file .env.docker --profile tools up -d  →  http://127.0.0.1:8081
 name: gitvault
 
 x-hardening: &hardening
@@ -15,14 +17,52 @@ x-hardening: &hardening
     driver: local
     options: { max-size: 10m, max-file: "5" }
 
+x-db-env: &db-env
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_DATABASE: gitvault
+  DB_USERNAME: gitvault
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.docker or the environment}
+
 services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: gitvault
+      MYSQL_USER: gitvault
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
+    volumes:
+      - gitvault-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    profiles: [tools]          # only with --profile tools
+    depends_on: [mysql]
+    environment:
+      PMA_HOST: mysql
+    ports:
+      - "127.0.0.1:8081:80"
+
   web:
     <<: *hardening
     build: .
     command: ["node", "dist/server/main.mjs"]
     ports:
       - "127.0.0.1:8080:8080"  # localhost only; never 0.0.0.0 on a PC
+    depends_on:
+      mysql: { condition: service_healthy }
     environment:
+      <<: *db-env
       # Host names you type in the browser (DNS-rebinding protection). Add yours if you change the port or use a LAN name.
       GITVAULT_ALLOWED_HOSTS: localhost:8080,127.0.0.1:8080
     volumes:
@@ -39,6 +79,7 @@ services:
     command: ["node", "dist/worker/main.mjs"]
     depends_on: [web]          # web applies migrations; the worker also waits for the schema itself
     environment:
+      <<: *db-env
       GITVAULT_WORKER_CONCURRENCY: "2"
     volumes:
       - gitvault-data:/data
@@ -50,5 +91,6 @@ secrets:
     file: ./secrets/master_key
 
 volumes:
+  gitvault-mysql:
   gitvault-data:
   gitvault-mirrors:

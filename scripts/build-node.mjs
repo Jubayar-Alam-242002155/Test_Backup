@@ -1,5 +1,5 @@
 // Bundles the server and worker into dist/ with esbuild (one file each, fast startup, no TS at runtime).
-// Native modules stay external: they are installed with `npm ci --omit=dev` in the Docker image.
+// The native module (argon2) stays external: they are installed with `npm ci --omit=dev` in the Docker image.
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { cp, rm, mkdir } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const dist = resolve(root, 'dist');
-const external = ['better-sqlite3', '@node-rs/argon2'];
+const external = ['@node-rs/argon2'];
 
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });

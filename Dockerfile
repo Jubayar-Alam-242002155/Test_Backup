@@ -13,11 +13,8 @@ COPY packages/contracts/package.json packages/contracts/
 RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build \
- # Runtime needs only the two native modules; everything else is bundled into dist/.
+ # Runtime needs only the native argon2 module; everything else (mysql2 included) is bundled into dist/.
  && mkdir -p /runtime/node_modules/@node-rs \
- && cp -r node_modules/better-sqlite3 /runtime/node_modules/ \
- && rm -rf /runtime/node_modules/better-sqlite3/deps /runtime/node_modules/better-sqlite3/src \
- && find /runtime/node_modules/better-sqlite3/prebuilds -name '*.node' ! -name 'linux-*' -delete \
  && cp -r node_modules/@node-rs/argon2 /runtime/node_modules/@node-rs/ \
  && cp -r node_modules/@node-rs/argon2-linux-* /runtime/node_modules/@node-rs/
 
@@ -27,9 +24,9 @@ FROM node:24-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates tini \
  && rm -rf /var/lib/apt/lists/* \
- && mkdir -p /data/db /data/mirrors \
+ && mkdir -p /data/mirrors \
  && chown -R node:node /data \
- && chmod 0700 /data/db /data/mirrors
+ && chmod 0700 /data/mirrors
 WORKDIR /app
 COPY --from=build --chown=node:node /runtime/node_modules ./node_modules
 COPY --from=build --chown=node:node /src/dist ./dist
@@ -38,7 +35,6 @@ RUN chmod 0500 /app/dist/bin/git-askpass
 ENV NODE_ENV=production \
     GITVAULT_PORT=8080 \
     GITVAULT_BIND_HOST=0.0.0.0 \
-    GITVAULT_DB_PATH=/data/db/gitvault.sqlite \
     GITVAULT_MIRRORS_DIR=/data/mirrors \
     GITVAULT_MASTER_KEY_FILE=/run/secrets/master_key \
     GITVAULT_MIGRATIONS_DIR=/app/dist/drizzle \
