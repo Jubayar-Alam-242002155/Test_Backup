@@ -6,14 +6,14 @@ import { clearSessionCookie, clientIp, parse, readCookie, session, SESSION_COOKI
 export function authRoutes(c: Container, appVersion: string): Router {
   const r = Router();
 
-  r.get('/health', (_req, res) => {
-    const w = c.queries.workerStatus();
+  r.get('/health', async (_req, res) => {
+    const w = await c.queries.workerStatus();
     res.json({ status: 'ok', version: appVersion, worker: { lastBeatAt: w.lastBeatAt, healthy: w.healthy } });
   });
 
-  r.get('/auth/status', (_req, res) => {
+  r.get('/auth/status', async (_req, res) => {
     const s = res.locals.session as { username: string } | undefined;
-    res.json({ setupComplete: c.auth.isSetupComplete(), authenticated: !!s, username: s?.username ?? null });
+    res.json({ setupComplete: await c.auth.isSetupComplete(), authenticated: !!s, username: s?.username ?? null });
   });
 
   r.post('/auth/setup', async (req, res) => {
@@ -30,8 +30,8 @@ export function authRoutes(c: Container, appVersion: string): Router {
     res.json({ username: s.username });
   });
 
-  r.post('/auth/logout', (req, res) => {
-    c.auth.logout(readCookie(req, SESSION_COOKIE), clientIp(req));
+  r.post('/auth/logout', async (req, res) => {
+    await c.auth.logout(readCookie(req, SESSION_COOKIE), clientIp(req));
     clearSessionCookie(req, res);
     res.status(204).end();
   });

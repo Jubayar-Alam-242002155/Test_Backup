@@ -2,22 +2,26 @@ import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  AesGcmCipher, Argon2Hasher, createContainer, createLogger, GitCliOps, GitHubRestProvider, loadConfig,
-  nodeDiskSpace, openDatabase, resolveMigrationsDir, runMigrations, systemClock, writeAskpassScript,
+  AesGcmCipher, Argon2Hasher, createContainer, createLogger, GitCliOps, GitHubRestProvider, loadConfig, loadEnvFile,
+  nodeDiskSpace, ensureDatabase, openDatabase, resolveMigrationsDir, runMigrations, systemClock, writeAskpassScript,
 } from '@gitvault/core';
 import { createApp } from './app';
 import { APP_VERSION } from './version';
 
 /** Composition root of the web process (module design §8.3). */
 async function main(): Promise<void> {
+  const envFile = loadEnvFile(); // ./.env, if present (never overrides real environment variables)
   const config = loadConfig();
   const logger = createLogger({ level: config.logLevel, name: 'gitvault-web' });
+  if (envFile) logger.info('settings loaded', { file: envFile });
   const here = import.meta.dirname;
   const migrationsDir = resolveMigrationsDir(config.migrationsDir, [resolve(here, '../drizzle'), resolve(here, '../../../packages/core/drizzle')]);
 
-  const db = openDatabase(config.dbPath);
-  const { applied, backup } = runMigrations(db, migrationsDir, config.dbPath); // A6: only web migrates
-  if (applied > 0) logger.info('database migrated', { applied, backup });
+  const dbConfig = { host: config.db.host, port: config.db.port, database: config.db.database, user: config.db.user, password: config.db.password };
+  if (await ensureDatabase(dbConfig)) logger.info('database created', { database: dbConfig.database });
+  const db = await openDatabase(dbConfig);
+  const { applied } = await runMigrations(db, migrationsDir); // A6: only web migrates
+  if (applied > 0) logger.info('database migrated', { applied, database: dbConfig.database });
 
   const cipher = AesGcmCipher.fromFile(config.masterKeyFile);
   const provider = new GitHubRestProvider({ apiUrl: config.githubApiUrl, webUrl: config.githubWebUrl, logger });
@@ -40,8 +44,7 @@ async function main(): Promise<void> {
   const shutdown = () => {
     logger.info('shutting down web');
     server.close(() => {
-      db.$client.close();
-      process.exit(0);
+      void db.close().finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 10_000).unref();
   };

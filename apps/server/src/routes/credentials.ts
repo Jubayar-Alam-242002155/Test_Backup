@@ -7,8 +7,8 @@ import { credentialDto, repositoryDto } from '../serialize';
 export function credentialRoutes(c: Container): Router {
   const r = Router();
 
-  r.get('/credentials', (_req, res) => {
-    res.json({ items: c.credentials.list().map(credentialDto) });
+  r.get('/credentials', async (_req, res) => {
+    res.json({ items: (await c.credentials.list()).map(credentialDto) });
   });
 
   r.post('/credentials', async (req, res) => {
@@ -16,10 +16,10 @@ export function credentialRoutes(c: Container): Router {
     res.status(201).json(credentialDto(await c.credentials.add(body, clientIp(req))));
   });
 
-  r.patch('/credentials/:id', (req, res) => {
+  r.patch('/credentials/:id', async (req, res) => {
     const id = parse(IdParam, req.params.id);
     const body = parse(updateCredentialRequest, req.body);
-    res.json(credentialDto(c.credentials.rename(id, body.label, toDate(body.expectedUpdatedAt))));
+    res.json(credentialDto(await c.credentials.rename(id, body.label, toDate(body.expectedUpdatedAt))));
   });
 
   r.post('/credentials/:id/rotate', async (req, res) => {
@@ -27,7 +27,7 @@ export function credentialRoutes(c: Container): Router {
     const body = parse(rotateCredentialRequest, req.body);
     const { view, identityChanged } = await c.credentials.rotate(id, body.token, body.confirmIdentityChange, clientIp(req));
     c.discovery.invalidate(id);
-    const disabledJobs = identityChanged ? c.jobs.afterCredentialIdentityChange(id, view.githubLogin) : [];
+    const disabledJobs = identityChanged ? await c.jobs.afterCredentialIdentityChange(id, view.githubLogin) : [];
     res.json({ credential: credentialDto(view), disabledJobs });
   });
 
@@ -36,8 +36,8 @@ export function credentialRoutes(c: Container): Router {
     res.json(credentialDto(await c.credentials.revalidate(id)));
   });
 
-  r.delete('/credentials/:id', (req, res) => {
-    c.credentials.remove(parse(IdParam, req.params.id), clientIp(req));
+  r.delete('/credentials/:id', async (req, res) => {
+    await c.credentials.remove(parse(IdParam, req.params.id), clientIp(req));
     c.discovery.invalidate(parse(IdParam, req.params.id));
     res.status(204).end();
   });

@@ -28,6 +28,7 @@ export const runsQuery = z.object({
   state: z.string().optional().transform((s) => (s ? s.split(',').map((x) => x.trim()) : undefined)).pipe(z.array(RunState).optional()),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   before: z.coerce.number().int().positive().optional(),
+  search: z.string().trim().max(200).optional().transform((s) => s || undefined),
 });
 
 export const runStep = z.object({ seq: z.number().int(), at: IsoDate, level: z.enum(['info', 'warn', 'error']), message: z.string() });

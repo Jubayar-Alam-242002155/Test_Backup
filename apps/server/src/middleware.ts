@@ -56,9 +56,10 @@ export function noStore(_req: Request, res: Response, next: NextFunction): void 
 
 export function loadSession(auth: AuthService) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const session = auth.validateSession(readCookie(req, SESSION_COOKIE));
-    if (session) res.locals.session = session;
-    next();
+    void auth.validateSession(readCookie(req, SESSION_COOKIE)).then((session) => {
+      if (session) res.locals.session = session;
+      next();
+    }, next);
   };
 }
 
