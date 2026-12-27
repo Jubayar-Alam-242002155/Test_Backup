@@ -12,6 +12,8 @@
     "apps/*"
   ],
   "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node scripts/start.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @gitvault/web",
     "test": "vitest run",
     "test:watch": "vitest",
