@@ -10,7 +10,7 @@ let c: TestContainer;
 let worker: Worker | undefined;
 
 beforeEach(async () => { c = await testContainer(); });
-afterEach(async () => { await worker?.stop(5_000); c.cleanup(); });
+afterEach(async () => { await worker?.stop(5_000); await c.cleanup(); });
 
 it('recovers, beats, claims queued runs and backs them up; stop() waits for in-flight runs', async () => {
   const srcPath = c.sb.bare('src');
@@ -32,7 +32,7 @@ it('recovers, beats, claims queued runs and backs them up; stop() waits for in-f
 
   worker = new Worker(c, silentLogger, { concurrency: 2, version: 'test', pollMs: 20, schedulerMs: 50, heartbeatMs: 50 });
   await worker.start();
-  expect(c.stores.system.lastHeartbeat()?.workerId).toBe(worker.workerId);
+  expect((await c.stores.system.lastHeartbeat())?.workerId).toBe(worker.workerId);
 
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline && remoteHead(dstPath, 'main') !== remoteHead(srcPath, 'main')) await new Promise((r) => setTimeout(r, 50));

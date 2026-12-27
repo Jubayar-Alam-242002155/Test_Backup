@@ -46,7 +46,7 @@ function baseInput(overrides: Record<string, unknown> = {}) {
 }
 
 async function runQueued() {
-  const run = c.queue.claimNext('test-worker');
+  const run = await c.queue.claimNext('test-worker');
   if (!run) throw new Error('nothing queued');
   await c.executor.execute(run);
   return c.queries.runDetail(run.id);
@@ -80,7 +80,7 @@ describe('local folder → git URL (owner\'s git login)', () => {
     const theirs = teammate.commit('teammate commit');
     teammate.push('main');
 
-    c.jobs.requestRun(job.id);
+    await c.jobs.requestRun(job.id);
     const r2 = await runQueued();
     expect(r2.state).toBe('succeeded');
     expect(remoteHead(backupPath, 'main')).toBe(theirs); // fetched first, then backed up
@@ -106,8 +106,8 @@ describe('local folder → git URL (owner\'s git login)', () => {
     expect(remoteHead(backupPath, 'main')).toBe(second);
     clone.resetHard('HEAD~1');
     clone.commit('rewritten');
-    const job = c.stores.jobs.list()[0]!;
-    c.jobs.requestRun(job.id);
+    const job = (await c.stores.jobs.list())[0]!;
+    await c.jobs.requestRun(job.id);
     const r = await runQueued();
     expect(r.state).toBe('needs_attention');
     expect(remoteHead(backupPath, 'main')).toBe(second);
@@ -116,12 +116,12 @@ describe('local folder → git URL (owner\'s git login)', () => {
   it('job detail and restore describe the folder and the git URL', async () => {
     const { job } = await c.jobs.create(baseInput(), null);
     await runQueued();
-    const d = c.queries.jobDetail(job.id);
+    const d = await c.queries.jobDetail(job.id);
     expect(d.source).toMatchObject({ kind: 'local', githubId: null, fullName: clone.dir, visibility: null });
     expect(d.destination).toMatchObject({ kind: 'git', fullName: backupUrl(), ownership: 'owned' });
     expect(d.sourceCredential).toBeNull();
     expect(d.localSource).toEqual({ refMode: 'remote', remote: 'origin', fetchFirst: true, watchChanges: true });
-    expect(c.queries.restore(job.id).cloneUrl).toBe(backupUrl());
+    expect((await c.queries.restore(job.id)).cloneUrl).toBe(backupUrl());
   });
 
   it('a second job on the same folder reuses the repository row and mirror key', async () => {
@@ -211,12 +211,12 @@ describe('LocalWatcher', () => {
     const next = clone.commit('new work');
     const { enqueued } = await c.watcher.tick();
     expect(enqueued).toHaveLength(1);
-    expect(c.stores.runs.get(enqueued[0]!)?.trigger).toBe('change');
+    expect((await c.stores.runs.get(enqueued[0]!))?.trigger).toBe('change');
     const r = await runQueued();
     expect(r.state).toBe('succeeded');
     expect(remoteHead(backupPath, 'main')).toBe(next);
     expect((await c.watcher.tick()).enqueued).toEqual([]);
-    expect(c.stores.jobs.get(job.id)?.watchChanges).toBe(true);
+    expect((await c.stores.jobs.get(job.id))?.watchChanges).toBe(true);
   });
 
   it('after a restart, queues a run only if something is not backed up yet', async () => {
@@ -245,8 +245,8 @@ describe('LocalWatcher', () => {
     await runQueued();
     clone.commit('x');
     expect((await c.watcher.tick()).enqueued).toEqual([]);
-    c.jobs.disable(job.id, null);
-    const latest = c.stores.jobs.get(job.id)!;
+    await c.jobs.disable(job.id, null);
+    const latest = (await c.stores.jobs.get(job.id))!;
     await c.jobs.update(job.id, { expectedUpdatedAt: latest.updatedAt, watchChanges: true }, null);
     expect((await c.watcher.tick()).enqueued).toEqual([]);
   });

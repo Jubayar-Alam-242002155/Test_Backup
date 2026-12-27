@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { sql } from 'drizzle-orm';
+import mysql from 'mysql2/promise';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appliedMigrationCount, expectedMigrationCount } from '../../src/adapters/db/connection';
+import { appliedMigrationCount, exportData, expectedMigrationCount, mysqlCode, runMigrations } from '../../src/adapters/db/connection';
 import { MIGRATIONS_DIR, testContainer, type TestContainer } from '../helpers/test-container';
 
 let c: TestContainer;
@@ -8,81 +9,124 @@ beforeEach(async () => { c = await testContainer(); });
 afterEach(() => c.cleanup());
 
 const now = () => c.clock.now();
-const sql = (q: string, ...p: unknown[]) => c.db.$client.prepare(q).run(...p);
+/** Raw SQL with ? placeholders, straight to MySQL. */
+const exec = (q: string, ...p: unknown[]) => c.db.pool.query(q, p);
+/** The MySQL error code a failing promise rejects with (null if it succeeds). */
+async function errorCode(p: Promise<unknown>): Promise<string | null> {
+  try { await p; return null; } catch (e) { return mysqlCode(e) ?? String(e); }
+}
 
-function seedJob(): { jobId: number; repoId: number; credId: number } {
+async function seedJob(name = 'J', githubId = 11): Promise<{ jobId: number; repoId: number; credId: number }> {
   const t = now();
-  const cred = c.stores.credentials.insert({ publicId: 'p1', label: 'L', provider: 'github', githubLogin: 'me', githubUserId: 1, tokenType: 'fine-grained', tokenCiphertext: 'v1.x', keyId: 'k', tokenLast4: 'abcd', lastValidatedAt: t, createdAt: t, updatedAt: t });
-  const repo = c.stores.repos.upsert({ ref: { provider: 'github', githubId: 11, owner: 'me', name: 'a' }, visibility: 'private', ownerType: 'User', permissions: { pull: true, push: true, admin: false }, defaultBranch: 'main', archived: false }, t);
-  const job = c.stores.jobs.insert({ name: 'J', sourceRepositoryId: repo.id, sourceCredentialId: cred.id, destinationRepositoryId: repo.id, destinationCredentialId: cred.id, destinationOwnership: 'owned', allowPublicDestination: false, sourceRefPrefix: 'refs/heads/', sourceFetchFirst: false, watchChanges: false, schedule: { kind: 'interval', minutes: 60 }, scheduleAnchorAt: t, nextRunAt: t, authorizedBy: 'me', authorizationNote: null, enabled: true, mappings: [{ source: 'main', destination: 'backup' }] }, t);
+  const cred = await c.stores.credentials.insert({ publicId: `p${githubId}`, label: `L${githubId}`, provider: 'github', githubLogin: 'me', githubUserId: 1, tokenType: 'fine-grained', tokenCiphertext: 'v1.x', keyId: 'k', tokenLast4: 'abcd', lastValidatedAt: t, createdAt: t, updatedAt: t });
+  const repo = await c.stores.repos.upsert({ ref: { provider: 'github', githubId, owner: 'me', name: `a${githubId}` }, visibility: 'private', ownerType: 'User', permissions: { pull: true, push: true, admin: false }, defaultBranch: 'main', archived: false }, t);
+  const job = await c.stores.jobs.insert({ name, sourceRepositoryId: repo.id, sourceCredentialId: cred.id, destinationRepositoryId: repo.id, destinationCredentialId: cred.id, destinationOwnership: 'owned', allowPublicDestination: false, sourceRefPrefix: 'refs/heads/', sourceFetchFirst: false, watchChanges: false, schedule: { kind: 'interval', minutes: 60 }, scheduleAnchorAt: t, nextRunAt: t, authorizedBy: 'me', authorizationNote: null, enabled: true, mappings: [{ source: 'main', destination: 'backup' }] }, t);
   return { jobId: job.id, repoId: repo.id, credId: cred.id };
 }
 
+describe('schema (docs/12-mysql.md)', () => {
+  it('applies all migrations, and running them again changes nothing', async () => {
+    expect(await appliedMigrationCount(c.db)).toBe(expectedMigrationCount(MIGRATIONS_DIR));
+    expect(await runMigrations(c.db, MIGRATIONS_DIR)).toEqual({ applied: 0 });
+  });
+
+  it('every table is InnoDB with a case-sensitive utf8mb4 collation (git refs are case-sensitive)', async () => {
+    const rows = await c.db.select<{ t: string; engine: string; coll: string }>(sql`
+      SELECT TABLE_NAME AS t, ENGINE AS engine, TABLE_COLLATION AS coll FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '__drizzle_migrations'`);
+    expect(rows.length).toBeGreaterThanOrEqual(14);
+    for (const r of rows) expect({ t: r.t, engine: r.engine, coll: r.coll }).toEqual({ t: r.t, engine: 'InnoDB', coll: 'utf8mb4_bin' });
+  });
+
+  it('stores times in UTC with millisecond precision', async () => {
+    const { jobId } = await seedJob();
+    const at = new Date('2026-06-15T23:59:58.123Z');
+    await exec('UPDATE jobs SET next_run_at = ? WHERE id = ?', at, jobId);
+    expect((await c.stores.jobs.get(jobId))!.nextRunAt.toISOString()).toBe(at.toISOString());
+  });
+});
+
 describe('database constraints (docs/05 §12)', () => {
-  it('applies all migrations; foreign keys are ON', () => {
-    expect(appliedMigrationCount(c.db)).toBe(expectedMigrationCount(MIGRATIONS_DIR));
-    expect(c.db.$client.pragma('foreign_keys', { simple: true })).toBe(1);
-    expect(c.db.$client.pragma('journal_mode', { simple: true })).toBe('wal');
+  it('allows only one owner', async () => {
+    await c.stores.auth.createOwner('me', 'h', now());
+    expect(await errorCode(exec("INSERT INTO owner (id, username, password_hash, password_changed_at, created_at, updated_at) VALUES (2, 'x', 'h', NOW(), NOW(), NOW())"))).toBe('ER_CHECK_CONSTRAINT_VIOLATED');
   });
 
-  it('allows only one owner', () => {
-    c.stores.auth.createOwner('me', 'h', now());
-    expect(() => sql("INSERT INTO owner (id, username, password_hash, password_changed_at, created_at, updated_at) VALUES (2, 'x', 'h', 0, 0, 0)")).toThrow(/CHECK/);
+  it('refuses to delete a credential used by a job (RESTRICT)', async () => {
+    const { credId } = await seedJob();
+    expect(await errorCode(c.stores.credentials.delete(credId))).toBe('ER_ROW_IS_REFERENCED_2');
   });
 
-  it('refuses to delete a credential used by a job (RESTRICT)', () => {
-    const { credId } = seedJob();
-    expect(() => c.stores.credentials.delete(credId)).toThrow(/FOREIGN KEY/);
+  it('one active run per job (generated column + unique index)', async () => {
+    const { jobId, repoId } = await seedJob();
+    expect(await c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: now(), now: now() })).not.toBeNull();
+    expect(await c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: now(), now: now() })).toBeNull();
   });
 
-  it('one active run per job (partial unique index)', () => {
-    const { jobId, repoId } = seedJob();
-    expect(c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: now(), now: now() })).not.toBeNull();
-    expect(c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: now(), now: now() })).toBeNull();
-  });
-
-  it('claims atomically and never runs two jobs on one source mirror at once', () => {
-    const a = seedJob();
+  it('claims atomically and never runs two jobs on one source mirror at once', async () => {
+    const a = await seedJob();
     const t = now();
-    // a second job on the SAME source repository
-    const job2 = c.stores.jobs.insert({ ...c.stores.jobs.get(a.jobId)!, name: 'J2', mappings: [{ source: 'main', destination: 'backup2' }] }, t);
-    c.stores.runs.enqueue({ jobId: a.jobId, sourceRepositoryId: a.repoId, trigger: 'manual', notBefore: t, now: t });
-    c.stores.runs.enqueue({ jobId: job2.id, sourceRepositoryId: a.repoId, trigger: 'manual', notBefore: t, now: t });
-    const first = c.stores.runs.claimNext(t, 'w1');
-    const second = c.stores.runs.claimNext(t, 'w2');
-    expect(first?.state).toBe('running');
-    expect(second).toBeUndefined(); // same source repo is busy
-    expect(() => sql("UPDATE runs SET state='running', started_at=1 WHERE state='queued'")).toThrow(/UNIQUE/);
+    const job2 = await c.stores.jobs.insert({ ...(await c.stores.jobs.get(a.jobId))!, name: 'J2', mappings: [{ source: 'main', destination: 'backup2' }] }, t);
+    await c.stores.runs.enqueue({ jobId: a.jobId, sourceRepositoryId: a.repoId, trigger: 'manual', notBefore: t, now: t });
+    await c.stores.runs.enqueue({ jobId: job2.id, sourceRepositoryId: a.repoId, trigger: 'manual', notBefore: t, now: t });
+    const [first, second] = await Promise.all([c.stores.runs.claimNext(t, 'w1'), c.stores.runs.claimNext(t, 'w2')]);
+    expect([first?.state, second?.state].filter(Boolean)).toEqual(['running']); // same source repo is busy
+    expect(await errorCode(exec("UPDATE runs SET state='running', started_at=NOW() WHERE state='queued'"))).toBe('ER_DUP_ENTRY');
   });
 
-  it('rejects impossible schedules and dangerous branch names at the database level', () => {
-    const { jobId } = seedJob();
-    expect(() => sql('UPDATE jobs SET schedule_interval_minutes = 5 WHERE id = ?', jobId)).toThrow(/CHECK/);
-    expect(() => sql("UPDATE branch_mappings SET source_branch = '--upload-pack=x'")).toThrow(/CHECK/);
+  it('rejects impossible schedules and dangerous branch names at the database level', async () => {
+    const { jobId } = await seedJob();
+    expect(await errorCode(exec('UPDATE jobs SET schedule_interval_minutes = 5 WHERE id = ?', jobId))).toBe('ER_CHECK_CONSTRAINT_VIOLATED');
+    expect(await errorCode(exec("UPDATE branch_mappings SET source_branch = '--upload-pack=x'"))).toBe('ER_CHECK_CONSTRAINT_VIOLATED');
   });
 
-  it('retention keeps each job\'s latest successful run', () => {
-    const { jobId, repoId } = seedJob();
+  it('branch names differing only by case are different branches', async () => {
+    const { jobId } = await seedJob();
+    await expect(exec("INSERT INTO branch_mappings (job_id, source_branch, destination_branch, position, created_at) VALUES (?, 'Main', 'Backup', 1, NOW())", jobId)).resolves.toBeDefined();
+  });
+
+  it('the same source location cannot be registered twice', async () => {
+    await exec("INSERT INTO repositories (provider, location, owner_login, name, last_refreshed_at, created_at) VALUES ('git', 'https://example.com/a.git', 'example.com', 'a', NOW(), NOW())");
+    expect(await errorCode(exec("INSERT INTO repositories (provider, location, owner_login, name, last_refreshed_at, created_at) VALUES ('git', 'https://example.com/a.git', 'example.com', 'a', NOW(), NOW())"))).toBe('ER_DUP_ENTRY');
+  });
+
+  it('deleting a job removes its mappings and run history, nothing else', async () => {
+    const { jobId, repoId, credId } = await seedJob();
+    await c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: now(), now: now() });
+    await c.stores.jobs.delete(jobId);
+    const count = async (t: string) => Number((await c.db.select<{ n: number }>(sql`SELECT COUNT(*) AS n FROM ${sql.identifier(t)}`))[0]!.n);
+    expect(await count('jobs')).toBe(0);
+    expect(await count('branch_mappings')).toBe(0);
+    expect(await count('runs')).toBe(0);
+    expect(await c.stores.credentials.get(credId)).toBeDefined();
+    expect(await count('repositories')).toBe(1);
+  });
+
+  it('retention keeps each job\'s latest successful run', async () => {
+    const { jobId, repoId } = await seedJob();
     const old = new Date('2025-01-01T00:00:00Z');
-    const mk = (state: string, finished: Date) => {
-      const r = c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: old, now: old })!;
-      sql("UPDATE runs SET state = ?, started_at = ?, finished_at = ? WHERE id = ?", state, finished.getTime(), finished.getTime(), r.id);
+    const mk = async (state: string, finished: Date) => {
+      const r = (await c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: old, now: old }))!;
+      await exec('UPDATE runs SET state = ?, started_at = ?, finished_at = ? WHERE id = ?', state, finished, finished, r.id);
       return r.id;
     };
-    const s1 = mk('succeeded', new Date('2025-01-02'));
-    const s2 = mk('succeeded', new Date('2025-01-03'));
-    const f1 = mk('failed', new Date('2025-01-04'));
-    const deleted = c.stores.runs.deleteOldRuns(new Date('2026-01-01'));
-    expect(deleted).toBe(2);
-    expect(c.stores.runs.get(s2)).toBeDefined();
-    expect(c.stores.runs.get(s1)).toBeUndefined();
-    expect(c.stores.runs.get(f1)).toBeUndefined();
+    const s1 = await mk('succeeded', new Date('2025-01-02'));
+    const s2 = await mk('succeeded', new Date('2025-01-03'));
+    const f1 = await mk('failed', new Date('2025-01-04'));
+    expect(await c.stores.runs.deleteOldRuns(new Date('2026-01-01'))).toBe(2);
+    expect(await c.stores.runs.get(s2)).toBeDefined();
+    expect(await c.stores.runs.get(s1)).toBeUndefined();
+    expect(await c.stores.runs.get(f1)).toBeUndefined();
   });
 
-  it('VACUUM INTO backup works while the database is open', () => {
-    seedJob();
-    const target = c.sb.path('backup.sqlite');
-    c.db.$client.prepare('VACUUM INTO ?').run(target);
-    expect(readFileSync(target).subarray(0, 15).toString()).toBe('SQLite format 3');
+  it('the data export is SQL that can be imported back', async () => {
+    await seedJob();
+    const dump = await exportData(c.db);
+    expect(dump).toContain('INSERT INTO `jobs`');
+    expect(dump).not.toContain('location_hash'); // generated columns are recomputed by MySQL
+    await exec('DELETE FROM jobs');
+    const conn = await mysql.createConnection({ ...c.dbConfig, multipleStatements: true });
+    try { await conn.query(dump); } finally { await conn.end(); }
+    expect((await c.stores.jobs.list()).map((j) => j.name)).toEqual(['J']);
   });
 });

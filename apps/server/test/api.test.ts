@@ -210,7 +210,7 @@ describe('jobs and runs', () => {
     const cookie = await login();
     const job = await createJob(cookie);
     const run = (await api(cookie).post(`/api/jobs/${job.id}/runs`)).body.run;
-    const claimed = c.queue.claimNext('w');
+    const claimed = await c.queue.claimNext('w');
     await c.executor.execute(claimed!);
     const detail = await api(cookie).get(`/api/runs/${run.id}`);
     expect(detail.status).toBe(200);
@@ -247,9 +247,29 @@ describe('jobs and runs', () => {
   it('archive hides the job from the default list', async () => {
     const cookie = await login();
     const job = await createJob(cookie);
-    expect((await api(cookie).delete(`/api/jobs/${job.id}`)).status).toBe(204);
+    expect((await api(cookie).post(`/api/jobs/${job.id}/archive`)).status).toBe(200);
     expect((await api(cookie).get('/api/jobs')).body.items).toHaveLength(0);
     expect((await api(cookie).get('/api/jobs?includeArchived=true')).body.items).toHaveLength(1);
+  });
+
+  it('delete removes the job and its history for good; the backup repository is not touched', async () => {
+    const cookie = await login();
+    const job = await createJob(cookie);
+    await api(cookie).post(`/api/jobs/${job.id}/runs`);
+    expect((await api(cookie).delete(`/api/jobs/${job.id}`)).status).toBe(204);
+    expect((await api(cookie).get('/api/jobs?includeArchived=true')).body.items).toHaveLength(0);
+    expect((await api(cookie).get(`/api/jobs/${job.id}`)).status).toBe(404);
+    expect((await api(cookie).get('/api/runs')).body.items).toHaveLength(0);
+    expect((await api(cookie).delete(`/api/jobs/${job.id}`)).status).toBe(404);
+  });
+
+  it('runs can be searched by job name', async () => {
+    const cookie = await login();
+    const job = await createJob(cookie);
+    await api(cookie).post(`/api/jobs/${job.id}/runs`);
+    expect((await api(cookie).get('/api/runs').query({ search: job.name.slice(0, 4) })).body.items).toHaveLength(1);
+    expect((await api(cookie).get('/api/runs').query({ search: 'no such job' })).body.items).toHaveLength(0);
+    expect((await api(cookie).get('/api/runs').query({ search: '100%_' })).body.items).toHaveLength(0);
   });
 });
 
@@ -264,7 +284,11 @@ describe('system', () => {
       res.on('end', () => cb(null, Buffer.concat(chunks)));
     });
     expect(ok.status).toBe(200);
-    expect((ok.body as Buffer).subarray(0, 15).toString()).toBe('SQLite format 3');
+    expect(ok.headers['content-disposition']).toMatch(/attachment; filename="gitvault-backup-.*\.sql"/);
+    const text = (ok.body as Buffer).toString();
+    expect(text.startsWith('-- GitVault data export')).toBe(true);
+    expect(text).toContain('INSERT INTO `owner`');
+    expect(text).not.toContain('INSERT INTO `sessions`');
   });
 
   it('settings and audit', async () => {
