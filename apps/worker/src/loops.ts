@@ -29,12 +29,12 @@ export class Worker {
 
   async start(): Promise<void> {
     await this.c.recovery.run(); // before any git process starts (stale locks are safe to remove only now)
-    this.beat();
+    await this.beat();
     this.every(this.opts.heartbeatMs ?? 15_000, () => this.beat());
-    this.every(this.opts.schedulerMs ?? 30_000, () => { this.c.scheduler.tick(); });
+    this.every(this.opts.schedulerMs ?? 30_000, () => this.c.scheduler.tick());
     this.every(this.opts.watcherMs ?? 60_000, () => this.c.watcher.tick());
     this.every(this.opts.housekeepingMs ?? 3_600_000, () => this.c.housekeeping.tick());
-    this.c.scheduler.tick();
+    await this.c.scheduler.tick();
     for (let i = 0; i < this.opts.concurrency; i++) void this.slot(i);
     this.logger.info('worker started', { workerId: this.workerId, concurrency: this.opts.concurrency });
   }
@@ -48,8 +48,8 @@ export class Worker {
     return Promise.race([all, timeout]);
   }
 
-  private beat(): void {
-    this.c.stores.system.beat(this.workerId, this.startedAt, this.c.deps.clock.now(), this.opts.version);
+  private beat(): Promise<void> {
+    return this.c.stores.system.beat(this.workerId, this.startedAt, this.c.deps.clock.now(), this.opts.version);
   }
 
   private every(ms: number, fn: () => unknown): void {
@@ -69,7 +69,7 @@ export class Worker {
     while (!this.stopping) {
       let claimed = false;
       try {
-        const run = this.c.queue.claimNext(`${this.workerId}/${index}`);
+        const run = await this.c.queue.claimNext(`${this.workerId}/${index}`);
         if (run) {
           claimed = true;
           const p = this.c.executor.execute(run);
