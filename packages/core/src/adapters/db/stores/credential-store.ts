@@ -1,5 +1,5 @@
-import { eq, sql } from 'drizzle-orm';
-import type { Db } from '../connection';
+import { eq, or, sql } from 'drizzle-orm';
+import { insertId, type Db } from '../connection';
 import { credentials, jobs } from '../schema';
 
 export type CredentialRow = typeof credentials.$inferSelect;
@@ -8,49 +8,50 @@ export type CredentialInsert = Omit<typeof credentials.$inferInsert, 'id'>;
 export class CredentialStore {
   constructor(private readonly db: Db) {}
 
-  insert(values: CredentialInsert): CredentialRow {
-    return this.db.insert(credentials).values(values).returning().get();
+  async insert(values: CredentialInsert): Promise<CredentialRow> {
+    const id = insertId(await this.db.q.insert(credentials).values(values));
+    return (await this.get(id))!;
   }
 
-  get(id: number): CredentialRow | undefined {
-    return this.db.select().from(credentials).where(eq(credentials.id, id)).get();
+  async get(id: number): Promise<CredentialRow | undefined> {
+    const [row] = await this.db.q.select().from(credentials).where(eq(credentials.id, id)).limit(1);
+    return row;
   }
 
-  getByLabel(label: string): CredentialRow | undefined {
-    return this.db.select().from(credentials).where(eq(credentials.label, label)).get();
+  async getByLabel(label: string): Promise<CredentialRow | undefined> {
+    const [row] = await this.db.q.select().from(credentials).where(eq(credentials.label, label)).limit(1);
+    return row;
   }
 
-  list(): (CredentialRow & { usedByJobs: number })[] {
-    return this.db
+  async list(): Promise<(CredentialRow & { usedByJobs: number })[]> {
+    const rows = await this.db.q
       .select({
         c: credentials,
-        usedByJobs: sql<number>`(SELECT count(*) FROM ${jobs} j WHERE j.archived_at IS NULL AND (j.source_credential_id = ${credentials.id} OR j.destination_credential_id = ${credentials.id}))`,
+        usedByJobs: sql<number>`(SELECT count(*) FROM ${jobs} j WHERE j.archived_at IS NULL AND (j.source_credential_id = ${credentials.id} OR j.destination_credential_id = ${credentials.id}))`.mapWith(Number),
       })
       .from(credentials)
-      .orderBy(credentials.label)
-      .all()
-      .map((r) => ({ ...r.c, usedByJobs: r.usedByJobs }));
+      .orderBy(credentials.label);
+    return rows.map((r) => ({ ...r.c, usedByJobs: r.usedByJobs }));
   }
 
-  update(id: number, values: Partial<CredentialInsert>): CredentialRow {
-    const row = this.db.update(credentials).set(values).where(eq(credentials.id, id)).returning().get();
+  async update(id: number, values: Partial<CredentialInsert>): Promise<CredentialRow> {
+    await this.db.q.update(credentials).set(values).where(eq(credentials.id, id));
+    const row = await this.get(id);
     if (!row) throw new Error(`credential ${id} not found`);
     return row;
   }
 
-  delete(id: number): void {
-    this.db.delete(credentials).where(eq(credentials.id, id)).run();
+  async delete(id: number): Promise<void> {
+    await this.db.q.delete(credentials).where(eq(credentials.id, id));
   }
 
   /** All jobs (active and archived) referencing the credential. */
-  jobsUsing(id: number): { id: number; name: string; archived: boolean; enabled: boolean }[] {
-    return this.db.$client
-      .prepare(`SELECT id, name, archived_at IS NOT NULL AS archived, enabled FROM jobs
-                WHERE source_credential_id = ? OR destination_credential_id = ? ORDER BY name`)
-      .all(id, id)
-      .map((r) => {
-        const row = r as { id: number; name: string; archived: number; enabled: number };
-        return { id: row.id, name: row.name, archived: row.archived === 1, enabled: row.enabled === 1 };
-      });
+  async jobsUsing(id: number): Promise<{ id: number; name: string; archived: boolean; enabled: boolean }[]> {
+    const rows = await this.db.q
+      .select({ id: jobs.id, name: jobs.name, archivedAt: jobs.archivedAt, enabled: jobs.enabled })
+      .from(jobs)
+      .where(or(eq(jobs.sourceCredentialId, id), eq(jobs.destinationCredentialId, id)))
+      .orderBy(jobs.name);
+    return rows.map((r) => ({ id: r.id, name: r.name, archived: r.archivedAt !== null, enabled: r.enabled }));
   }
 }

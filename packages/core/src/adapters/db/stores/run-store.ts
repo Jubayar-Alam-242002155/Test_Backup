@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, like, lt, or, sql } from 'drizzle-orm';
 import type { RunState, RunTrigger } from '../../../domain/run-state';
-import type { Db } from '../connection';
+import { affectedRows, insertId, isUniqueViolation, parseDbDate, type Db } from '../connection';
 import { jobs, runBranchResults, runSteps, runs } from '../schema';
 
 export type RunRow = typeof runs.$inferSelect;
@@ -26,156 +26,181 @@ export interface FinishInput {
   branches: BranchResultInsert[];
 }
 
-function isUniqueViolation(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && 'code' in e && String((e as { code: unknown }).code).startsWith('SQLITE_CONSTRAINT_UNIQUE');
-}
+export interface BranchStatus { lastSha: string | null; lastAt: Date | null; lastAction: string | null; lfs: boolean; submodules: boolean }
 
 export class RunStore {
   constructor(private readonly db: Db) {}
 
-  transaction<T>(fn: () => T): T {
-    return this.db.$client.transaction(fn).immediate();
+  transaction<T>(fn: () => Promise<T>): Promise<T> {
+    return this.db.transaction(fn);
   }
 
   /**
    * Queues a run. Returns null if the job already has a queued/running run:
-   * the partial unique index runs_one_active_per_job_uq makes a second one impossible.
+   * the unique index runs_one_active_per_job_uq (on a generated column) makes a second one impossible.
    */
-  enqueue(i: EnqueueInput): RunRow | null {
+  async enqueue(i: EnqueueInput): Promise<RunRow | null> {
     try {
-      return this.db.insert(runs).values({
+      const id = insertId(await this.db.q.insert(runs).values({
         jobId: i.jobId, sourceRepositoryId: i.sourceRepositoryId, trigger: i.trigger,
         attempt: i.attempt ?? 1, previousRunId: i.previousRunId ?? null,
         state: 'queued', notBefore: i.notBefore, queuedAt: i.now,
-      }).returning().get();
+      }));
+      return (await this.get(id))!;
     } catch (e) {
       if (isUniqueViolation(e)) return null;
       throw e;
     }
   }
 
-  activeRunForJob(jobId: number): RunRow | undefined {
-    return this.db.select().from(runs).where(and(eq(runs.jobId, jobId), inArray(runs.state, ['queued', 'running']))).get();
+  async activeRunForJob(jobId: number): Promise<RunRow | undefined> {
+    const [row] = await this.db.q.select().from(runs).where(and(eq(runs.jobId, jobId), inArray(runs.state, ['queued', 'running']))).limit(1);
+    return row;
   }
 
-  anyActive(): boolean {
-    return this.db.select({ id: runs.id }).from(runs).where(inArray(runs.state, ['queued', 'running'])).limit(1).get() !== undefined;
+  async anyActive(): Promise<boolean> {
+    const [row] = await this.db.q.select({ id: runs.id }).from(runs).where(inArray(runs.state, ['queued', 'running'])).limit(1);
+    return row !== undefined;
   }
 
   /**
-   * Atomically claims the next runnable run (docs/05 §5.2). One statement, so two
-   * worker loops can never claim the same run; the per-source unique index is the safety net.
+   * Atomically claims the next runnable run (docs/05 §5.2): pick and mark it in one transaction
+   * under the write lock, so two worker loops never claim the same run. The unique index
+   * runs_one_running_per_source_uq is the safety net for "one backup per source mirror".
    */
-  claimNext(now: Date, workerId: string): RunRow | undefined {
+  async claimNext(now: Date, workerId: string): Promise<RunRow | undefined> {
     try {
-      const row = this.db.$client.prepare(`
-        UPDATE runs SET state = 'running', started_at = @now, worker_id = @workerId
-        WHERE id = (
+      const id = await this.db.transaction(async () => {
+        const [next] = await this.db.select<{ id: number }>(sql`
           SELECT q.id FROM runs q
-          WHERE q.state = 'queued' AND q.not_before <= @now
+          WHERE q.state = 'queued' AND q.not_before <= ${now}
             AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.state = 'running' AND a.source_repository_id = q.source_repository_id)
-          ORDER BY q.not_before, q.id LIMIT 1
-        )
-        RETURNING id`).get({ now: now.getTime(), workerId }) as { id: number } | undefined;
-      return row ? this.get(row.id) : undefined;
+          ORDER BY q.not_before, q.id LIMIT 1 FOR UPDATE`);
+        if (!next) return undefined;
+        const n = affectedRows(await this.db.q.update(runs).set({ state: 'running', startedAt: now, workerId })
+          .where(and(eq(runs.id, next.id), eq(runs.state, 'queued'))));
+        return n === 1 ? next.id : undefined;
+      });
+      return id === undefined ? undefined : this.get(id);
     } catch (e) {
       if (isUniqueViolation(e)) return undefined; // lost a race; try again next poll
       throw e;
     }
   }
 
-  get(id: number): RunRow | undefined {
-    return this.db.select().from(runs).where(eq(runs.id, id)).get();
+  async get(id: number): Promise<RunRow | undefined> {
+    const [row] = await this.db.q.select().from(runs).where(eq(runs.id, id)).limit(1);
+    return row;
   }
 
-  branchResults(runId: number): BranchResultRow[] {
-    return this.db.select().from(runBranchResults).where(eq(runBranchResults.runId, runId)).orderBy(asc(runBranchResults.id)).all();
+  async branchResults(runId: number): Promise<BranchResultRow[]> {
+    return this.db.q.select().from(runBranchResults).where(eq(runBranchResults.runId, runId)).orderBy(asc(runBranchResults.id));
   }
 
-  list(f: { jobId?: number; states?: RunState[]; limit: number; before?: number }): (RunRow & { jobName: string })[] {
-    return this.db
+  /** Newest first. `search` matches the job name, the error message or the run number. */
+  async list(f: { jobId?: number; states?: RunState[]; limit: number; before?: number; search?: string }): Promise<(RunRow & { jobName: string })[]> {
+    const term = f.search?.trim();
+    const pattern = term ? `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : undefined;
+    const asId = term && /^#?\d+$/.test(term) ? Number(term.replace('#', '')) : undefined;
+    const rows = await this.db.q
       .select({ r: runs, jobName: jobs.name })
       .from(runs).innerJoin(jobs, eq(jobs.id, runs.jobId))
       .where(and(
         f.jobId ? eq(runs.jobId, f.jobId) : undefined,
         f.states && f.states.length > 0 ? inArray(runs.state, f.states) : undefined,
         f.before ? lt(runs.id, f.before) : undefined,
+        pattern ? or(like(jobs.name, pattern), like(runs.errorMessage, pattern), asId !== undefined ? eq(runs.id, asId) : undefined) : undefined,
       ))
-      .orderBy(desc(runs.id)).limit(f.limit).all()
-      .map((x) => ({ ...x.r, jobName: x.jobName }));
+      .orderBy(desc(runs.id)).limit(f.limit);
+    return rows.map((x) => ({ ...x.r, jobName: x.jobName }));
   }
 
   /** The run that continued this one (retry/recovery), if any. */
-  nextAttempt(runId: number): RunRow | undefined {
-    return this.db.select().from(runs).where(eq(runs.previousRunId, runId)).get();
+  async nextAttempt(runId: number): Promise<RunRow | undefined> {
+    const [row] = await this.db.q.select().from(runs).where(eq(runs.previousRunId, runId)).limit(1);
+    return row;
   }
 
   /** Records the final state and per-branch results in one transaction. */
-  finish(id: number, f: FinishInput): void {
-    this.transaction(() => {
+  async finish(id: number, f: FinishInput): Promise<void> {
+    await this.transaction(async () => {
       const changed = f.branches.filter((b) => b.action === 'create' || b.action === 'fast-forward').length;
       const commits = f.branches.reduce((n, b) => n + (b.commitsAdded ?? 0), 0);
-      this.db.update(runs).set({
+      await this.db.q.update(runs).set({
         state: f.state, finishedAt: f.finishedAt, errorCategory: f.errorCategory, errorMessage: f.errorMessage,
         branchesTotal: f.branches.length || null, branchesChanged: f.branches.length ? changed : null,
         commitsAdded: f.branches.length ? commits : null,
-      }).where(eq(runs.id, id)).run();
-      if (f.branches.length > 0) this.db.insert(runBranchResults).values(f.branches.map((b) => ({ ...b, runId: id }))).run();
+      }).where(eq(runs.id, id));
+      if (f.branches.length > 0) await this.db.q.insert(runBranchResults).values(f.branches.map((b) => ({ ...b, runId: id })));
     });
   }
 
-  appendStep(runId: number, level: 'info' | 'warn' | 'error', message: string, at: Date): void {
-    this.db.$client.prepare(`
-      INSERT INTO run_steps (run_id, seq, at, level, message)
-      VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_steps WHERE run_id = ?), ?, ?, ?)`)
-      .run(runId, runId, at.getTime(), level, message.slice(0, 4000));
+  async appendStep(runId: number, level: 'info' | 'warn' | 'error', message: string, at: Date): Promise<void> {
+    // INSERT … SELECT computes the next seq in the same statement (MySQL can't subquery the target table in VALUES).
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.db.run(sql`
+          INSERT INTO run_steps (run_id, seq, at, level, message)
+          SELECT ${runId}, COALESCE(MAX(seq), 0) + 1, ${at}, ${level}, ${message.slice(0, 4000)} FROM run_steps WHERE run_id = ${runId}`);
+        return;
+      } catch (e) {
+        if (attempt < 3 && isUniqueViolation(e)) continue; // two steps at the same instant: take the next seq
+        throw e;
+      }
+    }
   }
 
-  steps(runId: number, afterSeq: number): StepRow[] {
-    return this.db.select().from(runSteps).where(and(eq(runSteps.runId, runId), gt(runSteps.seq, afterSeq))).orderBy(asc(runSteps.seq)).limit(1000).all();
+  async steps(runId: number, afterSeq: number): Promise<StepRow[]> {
+    return this.db.q.select().from(runSteps).where(and(eq(runSteps.runId, runId), gt(runSteps.seq, afterSeq))).orderBy(asc(runSteps.seq)).limit(1000);
   }
 
   /** Marks every running run as interrupted (worker startup). Returns them. */
-  interruptRunning(now: Date): RunRow[] {
-    return this.db.update(runs).set({ state: 'interrupted', finishedAt: now, errorCategory: 'INTERNAL', errorMessage: 'GitVault stopped while this backup was running.' })
-      .where(eq(runs.state, 'running')).returning().all();
+  async interruptRunning(now: Date): Promise<RunRow[]> {
+    return this.transaction(async () => {
+      const running = await this.db.q.select().from(runs).where(eq(runs.state, 'running'));
+      if (running.length === 0) return [];
+      await this.db.q.update(runs).set({ state: 'interrupted', finishedAt: now, errorCategory: 'INTERNAL', errorMessage: 'GitVault stopped while this backup was running.' })
+        .where(inArray(runs.id, running.map((r) => r.id)));
+      return this.db.q.select().from(runs).where(inArray(runs.id, running.map((r) => r.id)));
+    });
   }
 
-  cancelQueuedForJob(jobId: number, now: Date): number {
-    return this.db.update(runs).set({ state: 'cancelled', finishedAt: now })
-      .where(and(eq(runs.jobId, jobId), eq(runs.state, 'queued'))).run().changes;
+  async cancelQueuedForJob(jobId: number, now: Date): Promise<number> {
+    return affectedRows(await this.db.q.update(runs).set({ state: 'cancelled', finishedAt: now })
+      .where(and(eq(runs.jobId, jobId), eq(runs.state, 'queued'))));
   }
 
-  cancelIfQueued(id: number, now: Date): boolean {
-    return this.db.update(runs).set({ state: 'cancelled', finishedAt: now }).where(and(eq(runs.id, id), eq(runs.state, 'queued'))).run().changes === 1;
+  async cancelIfQueued(id: number, now: Date): Promise<boolean> {
+    return affectedRows(await this.db.q.update(runs).set({ state: 'cancelled', finishedAt: now }).where(and(eq(runs.id, id), eq(runs.state, 'queued')))) === 1;
   }
 
-  lastSuccessAt(jobId: number): Date | null {
-    const row = this.db.select({ at: sql<number | null>`max(${runs.finishedAt})` }).from(runs)
-      .where(and(eq(runs.jobId, jobId), inArray(runs.state, ['succeeded', 'succeeded_with_warnings']))).get();
-    return row?.at ? new Date(row.at) : null;
+  async lastSuccessAt(jobId: number): Promise<Date | null> {
+    const [row] = await this.db.q.select({ at: sql`max(${runs.finishedAt})`.mapWith(runs.finishedAt) }).from(runs)
+      .where(and(eq(runs.jobId, jobId), inArray(runs.state, ['succeeded', 'succeeded_with_warnings'])));
+    return row?.at ?? null;
   }
 
-  latestRun(jobId: number): RunRow | undefined {
-    return this.db.select().from(runs).where(eq(runs.jobId, jobId)).orderBy(desc(runs.id)).limit(1).get();
+  async latestRun(jobId: number): Promise<RunRow | undefined> {
+    const [row] = await this.db.q.select().from(runs).where(eq(runs.jobId, jobId)).orderBy(desc(runs.id)).limit(1);
+    return row;
   }
 
   /** Per destination branch: the latest verified backup (sha + time) and the latest result's action. */
-  branchStatus(jobId: number): Map<string, { lastSha: string | null; lastAt: Date | null; lastAction: string | null; lfs: boolean; submodules: boolean }> {
-    const rows = this.db.$client.prepare(`
+  async branchStatus(jobId: number): Promise<Map<string, BranchStatus>> {
+    const rows = await this.db.select<{ branch: string; action: string; verified: number; sha: string | null; at: string | Date; lfs: number; sub: number }>(sql`
       SELECT b.destination_branch AS branch, b.action, b.verified, b.new_dst_tip AS sha, r.finished_at AS at,
              b.lfs_detected AS lfs, b.submodules_detected AS sub
       FROM run_branch_results b JOIN runs r ON r.id = b.run_id
-      WHERE r.job_id = ? ORDER BY r.id ASC`).all(jobId) as { branch: string; action: string; verified: number; sha: string | null; at: number; lfs: number; sub: number }[];
-    const out = new Map<string, { lastSha: string | null; lastAt: Date | null; lastAction: string | null; lfs: boolean; submodules: boolean }>();
+      WHERE r.job_id = ${jobId} ORDER BY r.id ASC`);
+    const out = new Map<string, BranchStatus>();
     for (const r of rows) {
       const prev = out.get(r.branch) ?? { lastSha: null, lastAt: null, lastAction: null, lfs: false, submodules: false };
       prev.lastAction = r.action;
-      prev.lfs = r.lfs === 1;
-      prev.submodules = r.sub === 1;
-      if (r.verified === 1 && r.sha) {
+      prev.lfs = Number(r.lfs) === 1;
+      prev.submodules = Number(r.sub) === 1;
+      if (Number(r.verified) === 1 && r.sha) {
         prev.lastSha = r.sha;
-        prev.lastAt = new Date(r.at);
+        prev.lastAt = parseDbDate(r.at);
       }
       out.set(r.branch, prev);
     }
@@ -183,36 +208,34 @@ export class RunStore {
   }
 
   /** Retention (docs/05 §5.4): keeps each job's latest successful run regardless of age. Batched. */
-  deleteOldRuns(cutoff: Date, batch = 1000): number {
+  async deleteOldRuns(cutoff: Date, batch = 1000): Promise<number> {
     let total = 0;
-    const stmt = this.db.$client.prepare(`
-      DELETE FROM runs WHERE id IN (
-        SELECT id FROM runs
-        WHERE finished_at < @cutoff
-          AND state NOT IN ('queued', 'running')
-          AND id NOT IN (
-            SELECT keep_id FROM (
-              SELECT (SELECT r2.id FROM runs r2 WHERE r2.job_id = j.id AND r2.state IN ('succeeded','succeeded_with_warnings')
-                      ORDER BY r2.finished_at DESC LIMIT 1) AS keep_id
-              FROM jobs j
-            ) WHERE keep_id IS NOT NULL)
-        LIMIT @batch)`);
     for (;;) {
-      const n = stmt.run({ cutoff: cutoff.getTime(), batch }).changes;
-      total += n;
-      if (n < batch) return total;
+      // MySQL can't DELETE from a table it subqueries directly: select the ids first.
+      const ids = (await this.db.select<{ id: number }>(sql`
+        SELECT r.id FROM runs r
+        WHERE r.finished_at < ${cutoff} AND r.state NOT IN ('queued', 'running')
+          AND r.id NOT IN (
+            SELECT keep_id FROM (
+              SELECT (SELECT r2.id FROM runs r2 WHERE r2.job_id = j.id AND r2.state IN ('succeeded', 'succeeded_with_warnings')
+                      ORDER BY r2.finished_at DESC, r2.id DESC LIMIT 1) AS keep_id
+              FROM jobs j) k
+            WHERE keep_id IS NOT NULL)
+        ORDER BY r.id LIMIT ${batch}`)).map((r) => r.id);
+      if (ids.length === 0) return total;
+      total += affectedRows(await this.db.q.delete(runs).where(inArray(runs.id, ids)));
+      if (ids.length < batch) return total;
     }
   }
 
-  deleteOldSteps(cutoff: Date, batch = 5000): number {
+  async deleteOldSteps(cutoff: Date, batch = 5000): Promise<number> {
     let total = 0;
-    const stmt = this.db.$client.prepare(`
-      DELETE FROM run_steps WHERE id IN (
-        SELECT s.id FROM run_steps s JOIN runs r ON r.id = s.run_id WHERE r.finished_at < ? LIMIT ?)`);
     for (;;) {
-      const n = stmt.run(cutoff.getTime(), batch).changes;
-      total += n;
-      if (n < batch) return total;
+      const ids = (await this.db.select<{ id: number }>(sql`
+        SELECT s.id FROM run_steps s JOIN runs r ON r.id = s.run_id WHERE r.finished_at < ${cutoff} ORDER BY s.id LIMIT ${batch}`)).map((r) => r.id);
+      if (ids.length === 0) return total;
+      total += affectedRows(await this.db.q.delete(runSteps).where(inArray(runSteps.id, ids)));
+      if (ids.length < batch) return total;
     }
   }
 }

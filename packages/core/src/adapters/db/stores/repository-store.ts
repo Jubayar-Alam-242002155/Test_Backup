@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import type { RepoInfo } from '../../../ports';
 import type { Db } from '../connection';
 import { mirrors, repositories } from '../schema';
@@ -10,7 +10,7 @@ export class RepositoryStore {
   constructor(private readonly db: Db) {}
 
   /** Inserts or refreshes a repository row from GitHub data (keyed by GitHub's stable repo id). */
-  upsert(info: RepoInfo, now: Date): RepositoryRow {
+  async upsert(info: RepoInfo, now: Date): Promise<RepositoryRow> {
     const values = {
       provider: 'github' as const,
       githubId: info.ref.githubId,
@@ -22,69 +22,64 @@ export class RepositoryStore {
       archived: info.archived,
       lastRefreshedAt: now,
     };
-    return this.db
-      .insert(repositories)
-      .values({ ...values, createdAt: now })
-      // The unique index is partial (github_id IS NOT NULL): SQLite needs the same WHERE in the conflict target.
-      .onConflictDoUpdate({ target: [repositories.provider, repositories.githubId], targetWhere: sql`${repositories.githubId} IS NOT NULL`, set: values })
-      .returning()
-      .get();
+    await this.db.q.insert(repositories).values({ ...values, createdAt: now }).onDuplicateKeyUpdate({ set: values });
+    return (await this.getByGithubId(info.ref.githubId))!;
   }
 
   /** A local folder (absolute path) or a git remote URL (credentials already stripped), keyed by location. */
-  upsertLocation(provider: 'local' | 'git', location: string, name: string, now: Date): RepositoryRow {
-    return this.db
-      .insert(repositories)
+  async upsertLocation(provider: 'local' | 'git', location: string, name: string, now: Date): Promise<RepositoryRow> {
+    await this.db.q.insert(repositories)
       .values({ provider, location, ownerLogin: '', name, lastRefreshedAt: now, createdAt: now })
-      .onConflictDoUpdate({ target: [repositories.provider, repositories.location], targetWhere: sql`${repositories.location} IS NOT NULL`, set: { name, lastRefreshedAt: now } })
-      .returning()
-      .get();
+      .onDuplicateKeyUpdate({ set: { name, lastRefreshedAt: now } });
+    return (await this.getByLocation(provider, location))!;
   }
 
-  get(id: number): RepositoryRow | undefined {
-    return this.db.select().from(repositories).where(eq(repositories.id, id)).get();
+  async get(id: number): Promise<RepositoryRow | undefined> {
+    const [row] = await this.db.q.select().from(repositories).where(eq(repositories.id, id)).limit(1);
+    return row;
   }
 
-  getByGithubId(githubId: number): RepositoryRow | undefined {
-    return this.db.select().from(repositories).where(and(eq(repositories.provider, 'github'), eq(repositories.githubId, githubId))).get();
+  async getByGithubId(githubId: number): Promise<RepositoryRow | undefined> {
+    const [row] = await this.db.q.select().from(repositories).where(and(eq(repositories.provider, 'github'), eq(repositories.githubId, githubId))).limit(1);
+    return row;
   }
 
-  getByLocation(provider: 'local' | 'git', location: string): RepositoryRow | undefined {
-    return this.db.select().from(repositories).where(and(eq(repositories.provider, provider), eq(repositories.location, location))).get();
+  async getByLocation(provider: 'local' | 'git', location: string): Promise<RepositoryRow | undefined> {
+    const [row] = await this.db.q.select().from(repositories).where(and(eq(repositories.provider, provider), eq(repositories.location, location))).limit(1);
+    return row;
   }
 
   // ---------- mirrors ----------
-  getMirror(repositoryId: number): MirrorRow | undefined {
-    return this.db.select().from(mirrors).where(eq(mirrors.repositoryId, repositoryId)).get();
+  async getMirror(repositoryId: number): Promise<MirrorRow | undefined> {
+    const [row] = await this.db.q.select().from(mirrors).where(eq(mirrors.repositoryId, repositoryId)).limit(1);
+    return row;
   }
 
-  ensureMirror(repositoryId: number, path: string, now: Date): MirrorRow {
-    return this.db
-      .insert(mirrors)
+  async ensureMirror(repositoryId: number, path: string, now: Date): Promise<MirrorRow> {
+    await this.db.q.insert(mirrors)
       .values({ repositoryId, path, status: 'ok', lastUsedAt: now, createdAt: now })
-      .onConflictDoUpdate({ target: mirrors.repositoryId, set: { lastUsedAt: now } })
-      .returning()
-      .get();
+      .onDuplicateKeyUpdate({ set: { lastUsedAt: now } });
+    return (await this.getMirror(repositoryId))!;
   }
 
-  markFetched(repositoryId: number, now: Date): void {
-    this.db.update(mirrors).set({ lastFetchAt: now, lastUsedAt: now, status: 'ok' }).where(eq(mirrors.repositoryId, repositoryId)).run();
+  async markFetched(repositoryId: number, now: Date): Promise<void> {
+    await this.db.q.update(mirrors).set({ lastFetchAt: now, lastUsedAt: now, status: 'ok' }).where(eq(mirrors.repositoryId, repositoryId));
   }
 
-  markChecked(repositoryId: number, ok: boolean, now: Date): void {
-    this.db.update(mirrors).set({ lastFsckAt: now, status: ok ? 'ok' : 'corrupt' }).where(eq(mirrors.repositoryId, repositoryId)).run();
+  async markChecked(repositoryId: number, ok: boolean, now: Date): Promise<void> {
+    await this.db.q.update(mirrors).set({ lastFsckAt: now, status: ok ? 'ok' : 'corrupt' }).where(eq(mirrors.repositoryId, repositoryId));
   }
 
-  listMirrors(): MirrorRow[] {
-    return this.db.select().from(mirrors).all();
+  async listMirrors(): Promise<MirrorRow[]> {
+    return this.db.q.select().from(mirrors);
   }
 
-  unusedMirrors(before: Date): MirrorRow[] {
-    return this.db.select().from(mirrors).where(and(lt(mirrors.lastUsedAt, before))).all();
+  async unusedMirrors(before: Date): Promise<MirrorRow[]> {
+    return this.db.q.select().from(mirrors).where(lt(mirrors.lastUsedAt, before));
   }
 
-  deleteMirror(id: number): void {
-    this.db.delete(mirrors).where(eq(mirrors.id, id)).run();
+  async deleteMirror(id: number): Promise<void> {
+    await this.db.q.delete(mirrors).where(eq(mirrors.id, id));
   }
 }
 

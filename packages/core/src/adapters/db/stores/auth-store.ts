@@ -1,5 +1,5 @@
-import { and, eq, gt, lt, ne, sql } from 'drizzle-orm';
-import type { Db } from '../connection';
+import { and, eq, gt, lt, ne, or, sql } from 'drizzle-orm';
+import { affectedRows, insertId, type Db } from '../connection';
 import { loginAttempts, owner, sessions } from '../schema';
 
 export type OwnerRow = typeof owner.$inferSelect;
@@ -8,60 +8,64 @@ export type SessionRow = typeof sessions.$inferSelect;
 export class AuthStore {
   constructor(private readonly db: Db) {}
 
-  getOwner(): OwnerRow | undefined {
-    return this.db.select().from(owner).where(eq(owner.id, 1)).get();
+  async getOwner(): Promise<OwnerRow | undefined> {
+    const [row] = await this.db.q.select().from(owner).where(eq(owner.id, 1)).limit(1);
+    return row;
   }
 
-  createOwner(username: string, passwordHash: string, now: Date): void {
-    this.db.insert(owner).values({ id: 1, username, passwordHash, passwordChangedAt: now, createdAt: now, updatedAt: now }).run();
+  async createOwner(username: string, passwordHash: string, now: Date): Promise<void> {
+    await this.db.q.insert(owner).values({ id: 1, username, passwordHash, passwordChangedAt: now, createdAt: now, updatedAt: now });
   }
 
-  updatePassword(passwordHash: string, now: Date): void {
-    this.db.update(owner).set({ passwordHash, passwordChangedAt: now, updatedAt: now }).where(eq(owner.id, 1)).run();
+  async updatePassword(passwordHash: string, now: Date): Promise<void> {
+    await this.db.q.update(owner).set({ passwordHash, passwordChangedAt: now, updatedAt: now }).where(eq(owner.id, 1));
   }
 
-  createSession(s: Omit<typeof sessions.$inferInsert, 'id'>): SessionRow {
-    return this.db.insert(sessions).values(s).returning().get();
+  async createSession(s: Omit<typeof sessions.$inferInsert, 'id'>): Promise<SessionRow> {
+    const id = insertId(await this.db.q.insert(sessions).values(s));
+    const [row] = await this.db.q.select().from(sessions).where(eq(sessions.id, id));
+    return row!;
   }
 
-  findSession(tokenHash: string): SessionRow | undefined {
-    return this.db.select().from(sessions).where(eq(sessions.tokenHash, tokenHash)).get();
+  async findSession(tokenHash: string): Promise<SessionRow | undefined> {
+    const [row] = await this.db.q.select().from(sessions).where(eq(sessions.tokenHash, tokenHash)).limit(1);
+    return row;
   }
 
-  touchSession(id: number, now: Date, idleExpiresAt: Date): void {
-    this.db.update(sessions).set({ lastSeenAt: now, idleExpiresAt }).where(eq(sessions.id, id)).run();
+  async touchSession(id: number, now: Date, idleExpiresAt: Date): Promise<void> {
+    await this.db.q.update(sessions).set({ lastSeenAt: now, idleExpiresAt }).where(eq(sessions.id, id));
   }
 
-  deleteSession(id: number): void {
-    this.db.delete(sessions).where(eq(sessions.id, id)).run();
+  async deleteSession(id: number): Promise<void> {
+    await this.db.q.delete(sessions).where(eq(sessions.id, id));
   }
 
-  deleteSessionsExcept(keepId: number | null): void {
-    if (keepId === null) this.db.delete(sessions).run();
-    else this.db.delete(sessions).where(ne(sessions.id, keepId)).run();
+  async deleteSessionsExcept(keepId: number | null): Promise<void> {
+    if (keepId === null) await this.db.q.delete(sessions);
+    else await this.db.q.delete(sessions).where(ne(sessions.id, keepId));
   }
 
-  deleteExpiredSessions(now: Date): number {
-    return this.db.delete(sessions).where(sql`${sessions.absoluteExpiresAt} < ${now.getTime()} OR ${sessions.idleExpiresAt} < ${now.getTime()}`).run().changes;
+  async deleteExpiredSessions(now: Date): Promise<number> {
+    return affectedRows(await this.db.q.delete(sessions).where(or(lt(sessions.absoluteExpiresAt, now), lt(sessions.idleExpiresAt, now))));
   }
 
-  recordLoginAttempt(ip: string, username: string | null, success: boolean, at: Date): void {
-    this.db.insert(loginAttempts).values({ ip, username: username?.slice(0, 64) ?? null, success, attemptedAt: at }).run();
+  async recordLoginAttempt(ip: string, username: string | null, success: boolean, at: Date): Promise<void> {
+    await this.db.q.insert(loginAttempts).values({ ip: ip.slice(0, 64), username: username?.slice(0, 64) ?? null, success, attemptedAt: at });
   }
 
-  recentFailures(ip: string, since: Date): { count: number; oldest: Date | null } {
-    const row = this.db.select({ count: sql<number>`count(*)`, oldest: sql<number | null>`min(${loginAttempts.attemptedAt})` })
+  async recentFailures(ip: string, since: Date): Promise<{ count: number; oldest: Date | null }> {
+    const [row] = await this.db.q
+      .select({ count: sql<number>`count(*)`.mapWith(Number), oldest: sql`min(${loginAttempts.attemptedAt})`.mapWith(loginAttempts.attemptedAt) })
       .from(loginAttempts)
-      .where(and(eq(loginAttempts.ip, ip), eq(loginAttempts.success, false), gt(loginAttempts.attemptedAt, since)))
-      .get();
-    return { count: row?.count ?? 0, oldest: row?.oldest ? new Date(row.oldest) : null };
+      .where(and(eq(loginAttempts.ip, ip), eq(loginAttempts.success, false), gt(loginAttempts.attemptedAt, since)));
+    return { count: row?.count ?? 0, oldest: row?.oldest ?? null };
   }
 
-  clearFailures(ip: string): void {
-    this.db.delete(loginAttempts).where(and(eq(loginAttempts.ip, ip), eq(loginAttempts.success, false))).run();
+  async clearFailures(ip: string): Promise<void> {
+    await this.db.q.delete(loginAttempts).where(and(eq(loginAttempts.ip, ip), eq(loginAttempts.success, false)));
   }
 
-  deleteLoginAttemptsBefore(cutoff: Date): number {
-    return this.db.delete(loginAttempts).where(lt(loginAttempts.attemptedAt, cutoff)).run().changes;
+  async deleteLoginAttemptsBefore(cutoff: Date): Promise<number> {
+    return affectedRows(await this.db.q.delete(loginAttempts).where(lt(loginAttempts.attemptedAt, cutoff)));
   }
 }
