@@ -1,19 +1,21 @@
 # GitVault — Deployment & Operations (Phase 14)
 
-Version 1.0 · 2026-12-24
+Version 1.1 · 2026-12-27 (database: MySQL, see [12-mysql.md](12-mysql.md))
 
-> **Not yet run with Docker.** Docker wasn't available on the machine where this was written, so `docker compose build/up` has not been executed. Everything inside the image *was* checked without Docker: a clean `npm ci --ignore-scripts` → build → 174 tests, plus the exact runtime layout (`dist/` + the two native modules) started from an empty folder. Do check M10 in 08-testing.md the first time you run it.
+> **Not yet run with Docker.** Docker wasn't available on the machine where this was written, so `docker compose build/up` has not been executed. Everything inside the image *was* checked without Docker (build, tests, and the `dist/` layout started from an empty folder). The MySQL and phpMyAdmin services added on 2026-12-27 are untested too. Do check M10 in 08-testing.md the first time you run it.
 
 ## 1. What runs
 
 ```
-browser ──http://127.0.0.1:8080──▶ web container ──┐            ┌── worker container ──▶ GitHub (HTTPS)
-                                   (API + UI,       │  SQLite    │   (scheduler, backups,
-                                    migrations)     └─ /data/db ─┘    git mirrors in /data/mirrors)
+browser ──http://127.0.0.1:8080──▶ web container ──┐             ┌── worker container ──▶ GitHub (HTTPS)
+                                   (API + UI,       │   MySQL 8   │   (scheduler, backups,
+                                    migrations)     └─ container ─┘    git mirrors in /data/mirrors)
 ```
 
 | Container | Command | Volumes | Notes |
 |---|---|---|---|
+| `mysql` | `mysql:8.4` (utf8mb4_bin) | `gitvault-mysql` | Not published on the host. Password from `.env.docker` |
+| `phpmyadmin` | `phpmyadmin:5`, only with `--profile tools` | none | `127.0.0.1:8081` |
 | `web` | `node dist/server/main.mjs` | `gitvault-data:/data` | Only process that migrates the DB. Health check on `/api/health` |
 | `worker` | `node dist/worker/main.mjs` | `gitvault-data:/data`, `gitvault-mirrors:/data/mirrors` | Waits for the schema; 60 s graceful stop so running backups can finish |
 
@@ -28,7 +30,8 @@ cd GitVault
 mkdir -p secrets
 head -c 32 /dev/urandom | base64 > secrets/master_key   # Windows: use Git Bash or WSL for this line
 chmod 600 secrets/master_key
-docker compose up -d --build
+echo "DB_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')" > .env.docker
+docker compose --env-file .env.docker up -d --build
 docker compose ps        # web should become "healthy" within ~20 s
 ```
 
@@ -59,24 +62,17 @@ Missed schedules (PC off or asleep) are caught up **once** when GitVault starts 
 ```bash
 docker compose down              # waits up to 60 s for running backups
 git pull                         # or copy the new source
-docker compose up -d --build
+docker compose --env-file .env.docker up -d --build
 ```
 
-Before applying new migrations, web saves a consistent copy of the database to `/data/db/backups/gitvault-<time>-pre-migration-<n>.sqlite` (the last 5 are kept).
+Export the database before updating (Settings → GitVault database backup, or phpMyAdmin → Export): migrations are applied automatically and are not reversible.
 
 ## 5. Backing up GitVault itself
 
-Your **code** is in the GitHub backup repos. GitVault's own state (jobs, history, encrypted tokens) is in the `gitvault-data` volume.
+Your **code** is in the backup repos. GitVault's own state (jobs, history, encrypted tokens) is in MySQL (the `gitvault-mysql` volume with Docker); the master key is a separate file.
 
-- **Settings → GitVault database backup** downloads a consistent SQLite copy (asks for your password).
-- Restore: stop the stack, copy the file into the volume as `/data/db/gitvault.sqlite`, and start again with the **same** master key:
-
-```bash
-docker compose down
-docker run --rm -v gitvault_gitvault-data:/data -v "$PWD":/in alpine \
-  sh -c 'cp /in/gitvault-backup-*.sqlite /data/db/gitvault.sqlite && chown 1000:1000 /data/db/gitvault.sqlite && rm -f /data/db/gitvault.sqlite-wal /data/db/gitvault.sqlite-shm'
-docker compose up -d
-```
+- **Settings → GitVault database backup** downloads a data-only `.sql` export (asks for your password). phpMyAdmin → Export or `mysqldump` work too.
+- Restore: create an empty database, start GitVault once so it creates the tables, stop it, import the file (phpMyAdmin → Import, or `mysql gitvault < gitvault-backup-….sql`), and start again with the **same** master key.
 
 The mirrors volume doesn't need a backup: it's a cache, rebuilt by the next run.
 
@@ -84,7 +80,7 @@ The mirrors volume doesn't need a backup: it's a cache, rebuilt by the next run.
 
 All settings are environment variables. The defaults in the image suit the compose file.
 
-| Variable | Default (image) | Meaning |
+| Variable | Default (Docker image; without Docker see `.env.example`) | Meaning |
 |---|---|---|
 | `GITVAULT_ALLOWED_HOSTS` | `localhost:8080,127.0.0.1:8080` | Host names you type in the browser. **Change it with the port** |
 | `GITVAULT_PORT` / `GITVAULT_BIND_HOST` | `8080` / `0.0.0.0` (inside the container) | The host side is published on `127.0.0.1` only |
@@ -93,7 +89,8 @@ All settings are environment variables. The defaults in the image suit the compo
 | `GITVAULT_SESSION_IDLE_HOURS` | `12` | Idle session timeout (absolute: 7 days) |
 | `GITVAULT_RUN_RETENTION_DAYS` / `GITVAULT_STEP_RETENTION_DAYS` | `180` / `30` | Initial values; change later in Settings |
 | `GITVAULT_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
-| `GITVAULT_DB_PATH`, `GITVAULT_MIRRORS_DIR`, `GITVAULT_MASTER_KEY_FILE`, `GITVAULT_MIGRATIONS_DIR`, `GITVAULT_WEB_DIST`, `GITVAULT_ASKPASS_PATH` | set in the Dockerfile | Paths; change only for a non-Docker install |
+| `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | compose: the `mysql` service | MySQL connection (Laravel-style names) |
+| `GITVAULT_MIRRORS_DIR`, `GITVAULT_MASTER_KEY_FILE`, `GITVAULT_MIGRATIONS_DIR`, `GITVAULT_WEB_DIST`, `GITVAULT_ASKPASS_PATH` | set in the Dockerfile | Paths; change only for a non-Docker install |
 | `GITVAULT_GIT_ALLOWED_PROTOCOLS` | `https` | Leave as is (tests use `file`). Jobs using your own git login always allow `file`, `https` and `ssh` |
 | `GITVAULT_LOCAL_ROOTS` | the home folder | Comma-separated absolute folders that local sources may be in |
 
@@ -105,24 +102,30 @@ The same image works unchanged. Differences:
 - Put an **HTTPS reverse proxy** in front (Caddy, Traefik, nginx) and keep the container port private to it.
 - Add the public host name to `GITVAULT_ALLOWED_HOSTS`.
 - Known v1 limitation: no `trust proxy` setting yet. Behind a proxy, every login attempt seems to come from the proxy's IP, so the lockout is shared, and the session cookie isn't marked `Secure` (it's still `HttpOnly` + `SameSite=Strict`). Add a `GITVAULT_TRUST_PROXY` setting before exposing GitVault to the internet.
-- Keep the SQLite volume on a **local** disk; WAL mode doesn't work on network filesystems (NFS/SMB).
+- Use a managed or separate MySQL if you like: point `DB_HOST`/`DB_PORT` at it and give the user rights on one database only.
 
-## 8. Development (without Docker)
+## 8. Without Docker (Node.js)
+
+This is the tested way to run GitVault, and the only one where backups from local folders work.
 
 ```bash
 npm ci --ignore-scripts
-head -c 32 /dev/urandom | base64 > /tmp/gv.key
-export GITVAULT_MASTER_KEY_FILE=/tmp/gv.key GITVAULT_DB_PATH=./.dev/gitvault.sqlite GITVAULT_MIRRORS_DIR=./.dev/mirrors \
-       GITVAULT_ALLOWED_HOSTS=localhost:8080,127.0.0.1:8080,localhost:5173
-mkdir -p .dev
-npm run dev:server   # API on :8080 (migrates)
-npm run dev:worker   # in a second terminal
-npm run dev:web      # UI with hot reload on http://localhost:5173 (proxies /api)
+npm run setup        # .env from .env.example, data/ folder, data/master_key, checks MySQL and creates the database
+npm run build
+npm start            # web + worker in one terminal; Ctrl+C stops both
 ```
 
-Checks: `npm run typecheck && npm test && npm run build && npm run test:e2e`.
+- Settings are in `.env` (every variable is explained in `.env.example`). Real environment variables override it, and `GITVAULT_ENV_FILE` selects another file.
+- Relative paths are relative to the GitVault folder; `~/` is the home folder.
+- `GITVAULT_ALLOWED_HOSTS` defaults to `localhost:<port>,127.0.0.1:<port>`, so changing `GITVAULT_PORT` is enough.
+- MySQL 8.0.16+ must be running (`DB_*` in `.env`, Laravel style). The web process creates the database and tables on first start.
+- The defaults in code suit this setup (`127.0.0.1`, `./data/…`, `root@127.0.0.1:3306/gitvault`). The Docker image sets its own values in the `Dockerfile`.
 
-**Local sources** (backing up a clone on this PC with your own git login) are meant for this native setup: run the bundled `node dist/server/main.mjs` and `node dist/worker/main.mjs` as your user, from a shell that has your SSH agent. Docker containers don't have your folders or git login. See [11-local-sources.md](11-local-sources.md) §5.
+**Local sources** (backing up a clone on this PC with your own git login) need this setup. Start GitVault as your user, from a shell that has your SSH agent or credential helper. Docker containers don't have your folders or git login. See [11-local-sources.md](11-local-sources.md) §5.
+
+**Development** with hot reload: add `localhost:5173` to `GITVAULT_ALLOWED_HOSTS` in `.env`, then run `npm run dev:server`, `npm run dev:worker` and `npm run dev:web` in three terminals. They read the same `.env`.
+
+Checks: `npm run typecheck && npm test && npm run build && npm run test:e2e` (tests need MySQL; they create and drop throwaway databases).
 Schema change: edit `packages/core/src/adapters/db/schema.ts`, then `npm run db:generate`, then commit the new SQL in `packages/core/drizzle/`.
 
 ## 9. Troubleshooting
@@ -136,3 +139,7 @@ Schema change: edit `packages/core/src/adapters/db/schema.ts`, then `npm run db:
 | Run *Failed: not enough disk space* | Free space, or lower `GITVAULT_MIN_FREE_DISK_MB` |
 | Job *Succeeded (warnings)*: LFS / submodules | Large LFS files and submodule contents aren't in the backup. That's by design, and GitVault always flags it |
 | *Needs attention* after someone force-pushed | Expected. Read the run's explanation. To keep both histories, map the branch to a new destination branch name |
+| Start fails: "MySQL is not reachable at 127.0.0.1:3306" | Start MySQL (`sudo systemctl start mysql`, or start it in XAMPP/Laragon), check `DB_HOST`/`DB_PORT`, then `npm run setup` |
+| Start fails: "MySQL refused the login" | Wrong `DB_USERNAME`/`DB_PASSWORD` in `.env` |
+| Start fails: database "gitvault" does not exist | The MySQL user may not create databases: create `gitvault` in phpMyAdmin (collation `utf8mb4_bin`) or grant CREATE |
+| "MySQL … is too old" | GitVault needs MySQL 8.0.16+ (CHECK constraints) or MariaDB 10.5+ |

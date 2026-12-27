@@ -180,7 +180,8 @@ export const TokenType = z.enum(['fine-grained', 'classic', 'unknown']);
 | PATCH | `/api/jobs/:id` | ✔ | Edit job | 200 |
 | POST | `/api/jobs/:id/enable` | ✔ | Enable (re-validates) | 200 |
 | POST | `/api/jobs/:id/disable` | ✔ | Disable | 200 |
-| DELETE | `/api/jobs/:id` | ✔ | Archive (soft delete) | 204 |
+| POST | `/api/jobs/:id/archive` | ✔ | Archive (hide, keep history) | 200 |
+| DELETE | `/api/jobs/:id` | ✔ | Delete permanently (job, mappings, run history) | 204 |
 | POST | `/api/jobs/:id/runs` | ✔ | Run now | 202 / 200 |
 | GET | `/api/jobs/:id/restore` | ✔ | Restore commands | 200 |
 | GET | `/api/runs` | ✔ | List runs (filters, cursor) | 200 |
@@ -191,7 +192,7 @@ export const TokenType = z.enum(['fine-grained', 'classic', 'unknown']);
 | GET | `/api/settings` | ✔ | Read settings | 200 |
 | PATCH | `/api/settings` | ✔ | Update settings | 200 |
 | GET | `/api/audit` | ✔ | Audit log (cursor) | 200 |
-| POST | `/api/system/backup` | ✔ + password | Download a DB backup | 200 (file) |
+| POST | `/api/system/backup` | ✔ + password | Download a data export (.sql) | 200 (file) |
 
 ---
 
@@ -508,13 +509,14 @@ export const updateJobRequest = z.object({
 - Changing the schedule recomputes `nextRunAt`.
 - `409 CONFLICT` if `expectedUpdatedAt` is stale.
 
-### 8.7 Enable / disable / archive
+### 8.7 Enable / disable / archive / delete
 
 | Request | Result |
 |---|---|
 | `POST /api/jobs/:id/enable` | Re-runs permission, prefix and loop checks → `200 JobDetail` or `400 VALIDATION`. `nextRunAt` is set to the next slot after now (no backlog of missed runs) |
 | `POST /api/jobs/:id/disable` | `200 JobDetail`. A queued run is cancelled; a running run finishes normally |
-| `DELETE /api/jobs/:id` | Archive: `204`. Disables, cancels any queued run, hides from lists. **Nothing on GitHub is touched** (FR-JOB-9). History is kept |
+| `POST /api/jobs/:id/archive` | `200 JobDetail`. Disables, cancels any queued run, hides from lists. **Nothing on GitHub is touched** (FR-JOB-9). History is kept |
+| `DELETE /api/jobs/:id` | `204`. Deletes the job, its branch mappings and its run history (changed 2026-12-27, was archive). `409 CONFLICT` with `details.reason: RUN_ACTIVE` while a backup of the job is running. **The destination repository is never touched**. Audited as `job.delete` |
 
 ### 8.8 `POST /api/jobs/:id/runs`: run now
 
@@ -599,7 +601,7 @@ export const runDetail = runSummary.extend({
 
 ### 9.2 `GET /api/runs`
 
-Query: `jobId?`, `state?` (comma-separated, e.g. `needs_attention,failed`), `limit`, `before`.
+Query: `jobId?`, `state?` (comma-separated, e.g. `needs_attention,failed`), `search?` (max 200 chars; matches the job name or error message, or `#123` for a run id), `limit`, `before`.
 → `{ "items": RunSummary[], "nextBefore": 812 }`, newest first.
 
 ### 9.3 `GET /api/runs/:id` → `RunDetail`
@@ -686,7 +688,7 @@ export const backupRequest = z.object({ password: z.string().max(256) });
 
 The backup contains encrypted tokens and all configuration, so the password is re-checked even with a valid session. This protects against someone using an unlocked, logged-in browser.
 
-→ `200`, `Content-Type: application/vnd.sqlite3`, `Content-Disposition: attachment; filename="gitvault-backup-2026-12-24.sqlite"`. Produced with `VACUUM INTO` to a temp file, streamed, then deleted. Audited. Wrong password → `401`? **No**: that would log the user out (§2.2). It returns `400 VALIDATION` with `fields: [{ path: "password", … }]`.
+→ `200`, `Content-Type: application/sql`, `Content-Disposition: attachment; filename="gitvault-backup-2026-12-24.sql"`. A data-only SQL export of every table except sessions and login attempts, importable in phpMyAdmin (see 12-mysql.md §4). `Cache-Control: no-store`. Audited. Wrong password → `401`? **No**: that would log the user out (§2.2). It returns `400 VALIDATION` with `fields: [{ path: "password", … }]`.
 
 ---
 
