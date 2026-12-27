@@ -119,7 +119,7 @@ export class JobService {
     for (const sel of [draft.source, draft.destination]) {
       if (!sel || !isGithub(sel)) continue;
       try {
-        const c = this.deps.credentials.get(sel.credentialId);
+        const c = await this.deps.credentials.get(sel.credentialId);
         if (c.expiringSoon) warnings.push({ path: sel === draft.source ? 'source' : 'destination', code: 'CREDENTIAL_EXPIRING', message: `Token "${c.label}" expires soon.` });
       } catch { /* reported by resolve */ }
     }
@@ -161,13 +161,13 @@ export class JobService {
     // Loops and conflicts (need both sides)
     let cycle: SyncNode[] | null = null;
     if (source && destination && mappings && mappings.length > 0) {
-      const srcId = this.repoKey(source, 0);
-      const dstId = this.repoKey(destination, 1);
+      const srcId = await this.repoKey(source, 0);
+      const dstId = await this.repoKey(destination, 1);
       const proposed: SyncEdge[] = mappings.map((m) => ({ from: { repoId: srcId, branch: m.source }, to: { repoId: dstId, branch: m.destination } }));
-      cycle = findCycle(this.deps.jobs.enabledEdges(opts.excludeJobId), proposed);
-      if (cycle) issues.push({ path: 'mappings', message: `This job would create a sync loop: ${this.describeCycle(cycle)}` });
+      cycle = findCycle(await this.deps.jobs.enabledEdges(opts.excludeJobId), proposed);
+      if (cycle) issues.push({ path: 'mappings', message: `This job would create a sync loop: ${await this.describeCycle(cycle)}` });
       if (dstId > 0) {
-        for (const c of this.deps.jobs.destinationConflicts(dstId, mappings.map((m) => m.destination), opts.excludeJobId)) {
+        for (const c of await this.deps.jobs.destinationConflicts(dstId, mappings.map((m) => m.destination), opts.excludeJobId)) {
           const i = mappings.findIndex((m) => m.destination === c.branch);
           issues.push({ path: `mappings.${i}.destination`, message: `"${c.branch}" is already the destination of job "${c.jobName}".` });
         }
@@ -280,15 +280,15 @@ export class JobService {
 
   async create(input: CreateJobInput, ip: string | null): Promise<{ job: JobRecord; firstRun: RunRow | null }> {
     const v = await this.validateDraft(input, { forSave: true });
-    this.throwIfInvalid(v);
+    await this.throwIfInvalid(v);
     const now = this.deps.clock.now();
     const { source, destination } = v.resolved as { source: ResolvedEndpoint; destination: ResolvedEndpoint };
 
-    const result = this.deps.jobs.transaction(() => {
-      const srcRow = this.upsertEndpoint(source, now);
-      const dstRow = this.upsertEndpoint(destination, now);
-      this.recheckInsideTransaction(srcRow.id, dstRow.id, input.mappings);
-      const job = this.deps.jobs.insert({
+    const result = await this.deps.jobs.transaction(async () => {
+      const srcRow = await this.upsertEndpoint(source, now);
+      const dstRow = await this.upsertEndpoint(destination, now);
+      await this.recheckInsideTransaction(srcRow.id, dstRow.id, input.mappings);
+      const job = await this.deps.jobs.insert({
         name: input.name.trim(),
         sourceRepositoryId: srcRow.id, sourceCredentialId: source.kind === 'github' ? source.credentialId : null,
         destinationRepositoryId: dstRow.id, destinationCredentialId: destination.kind === 'github' ? destination.credentialId : null,
@@ -303,22 +303,22 @@ export class JobService {
         mappings: input.mappings,
       }, now);
       const firstRun = input.enabled && input.runImmediately
-        ? this.deps.runs.enqueue({ jobId: job.id, sourceRepositoryId: srcRow.id, trigger: 'manual', notBefore: now, now })
+        ? await this.deps.runs.enqueue({ jobId: job.id, sourceRepositoryId: srcRow.id, trigger: 'manual', notBefore: now, now })
         : null;
       return { job, firstRun };
     });
-    this.deps.system.audit({ at: now, action: 'job.create', targetType: 'job', targetId: result.job.id, ip, details: { name: result.job.name, source: endpointLabel(source), destination: endpointLabel(destination) } });
+    await this.deps.system.audit({ at: now, action: 'job.create', targetType: 'job', targetId: result.job.id, ip, details: { name: result.job.name, source: endpointLabel(source), destination: endpointLabel(destination) } });
     if (input.allowPublicDestination && destination.kind === 'github' && destination.repo.visibility === 'public') {
-      this.deps.system.audit({ at: now, action: 'job.public_override', targetType: 'job', targetId: result.job.id, ip });
+      await this.deps.system.audit({ at: now, action: 'job.public_override', targetType: 'job', targetId: result.job.id, ip });
     }
     return result;
   }
 
   async update(id: number, patch: JobUpdate, ip: string | null): Promise<JobRecord> {
-    const job = this.require(id);
+    const job = await this.require(id);
     if (job.archivedAt) throw new GitVaultError('CONFLICT', 'Archived jobs cannot be edited.');
     assertFresh(job.updatedAt, patch.expectedUpdatedAt);
-    const draft = this.draftFrom(job, patch);
+    const draft = await this.draftFrom(job, patch);
     if (patch.sourceCredentialId !== undefined && draft.source && !isGithub(draft.source)) {
       throw GitVaultError.validation('This job reads a local folder with your git login; it has no source token.', [{ path: 'sourceCredentialId', message: 'Not applicable.' }]);
     }
@@ -331,12 +331,12 @@ export class JobService {
     let ownership = job.destinationOwnership;
     if (needsRemoteCheck || patch.schedule || patch.name !== undefined || patch.authorizedBy !== undefined) {
       const v = await this.validateDraft(draft, { forSave: true, excludeJobId: id });
-      this.throwIfInvalid(v);
+      await this.throwIfInvalid(v);
       ownership = v.derived.ownership ?? ownership;
     }
     const now = this.deps.clock.now();
-    const updated = this.deps.jobs.transaction(() => {
-      if (patch.mappings) this.recheckInsideTransaction(job.sourceRepositoryId, job.destinationRepositoryId, patch.mappings, id);
+    const updated = await this.deps.jobs.transaction(async () => {
+      if (patch.mappings) await this.recheckInsideTransaction(job.sourceRepositoryId, job.destinationRepositoryId, patch.mappings, id);
       return this.deps.jobs.update(id, {
         ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
         ...(patch.mappings ? { mappings: patch.mappings } : {}),
@@ -351,57 +351,75 @@ export class JobService {
         destinationOwnership: ownership,
       }, now);
     });
-    this.deps.system.audit({ at: now, action: 'job.update', targetType: 'job', targetId: id, ip, details: { fields: Object.keys(patch).filter((k) => k !== 'expectedUpdatedAt') } });
+    await this.deps.system.audit({ at: now, action: 'job.update', targetType: 'job', targetId: id, ip, details: { fields: Object.keys(patch).filter((k) => k !== 'expectedUpdatedAt') } });
     return updated;
   }
 
   async enable(id: number, ip: string | null): Promise<JobRecord> {
-    const job = this.require(id);
+    const job = await this.require(id);
     if (job.archivedAt) throw new GitVaultError('CONFLICT', 'Archived jobs cannot be enabled.');
     if (job.enabled) return job;
-    const v = await this.validateDraft(this.draftFrom(job, {}), { forSave: true, excludeJobId: id });
-    this.throwIfInvalid(v);
+    const v = await this.validateDraft(await this.draftFrom(job, {}), { forSave: true, excludeJobId: id });
+    await this.throwIfInvalid(v);
     const now = this.deps.clock.now();
-    const updated = this.deps.jobs.update(id, {
+    const updated = await this.deps.jobs.update(id, {
       enabled: true, destinationOwnership: v.derived.ownership ?? job.destinationOwnership,
       nextRunAt: nextRunAfter(job.schedule, job.scheduleAnchorAt, now), // no backlog of missed runs
     }, now);
-    this.deps.system.audit({ at: now, action: 'job.enable', targetType: 'job', targetId: id, ip });
+    await this.deps.system.audit({ at: now, action: 'job.enable', targetType: 'job', targetId: id, ip });
     return updated;
   }
 
-  disable(id: number, ip: string | null): JobRecord {
-    const job = this.require(id);
+  async disable(id: number, ip: string | null): Promise<JobRecord> {
+    const job = await this.require(id);
     const now = this.deps.clock.now();
-    const updated = this.deps.jobs.transaction(() => {
-      this.deps.runs.cancelQueuedForJob(id, now);
+    const updated = await this.deps.jobs.transaction(async () => {
+      await this.deps.runs.cancelQueuedForJob(id, now);
       return this.deps.jobs.update(id, { enabled: false }, now);
     });
-    if (job.enabled) this.deps.system.audit({ at: now, action: 'job.disable', targetType: 'job', targetId: id, ip });
+    if (job.enabled) await this.deps.system.audit({ at: now, action: 'job.disable', targetType: 'job', targetId: id, ip });
     return updated;
   }
 
   /** Soft delete (FR-JOB-9): nothing on GitHub is touched, history is kept. */
-  archive(id: number, ip: string | null): void {
-    this.require(id);
+  async archive(id: number, ip: string | null): Promise<void> {
+    await this.require(id);
     const now = this.deps.clock.now();
-    this.deps.jobs.transaction(() => {
-      this.deps.runs.cancelQueuedForJob(id, now);
-      this.deps.jobs.archive(id, now);
+    await this.deps.jobs.transaction(async () => {
+      await this.deps.runs.cancelQueuedForJob(id, now);
+      await this.deps.jobs.archive(id, now);
     });
-    this.deps.system.audit({ at: now, action: 'job.archive', targetType: 'job', targetId: id, ip });
+    await this.deps.system.audit({ at: now, action: 'job.archive', targetType: 'job', targetId: id, ip });
+  }
+
+  /**
+   * Permanent delete: the job, its branch mappings and its run history are removed from GitVault.
+   * The backup repository and its branches are NOT touched (GitVault never deletes refs).
+   * Refused while a backup is running, so a run never loses its job halfway.
+   */
+  async delete(id: number, ip: string | null): Promise<void> {
+    const job = await this.require(id);
+    const now = this.deps.clock.now();
+    await this.deps.jobs.transaction(async () => {
+      const active = await this.deps.runs.activeRunForJob(id);
+      if (active?.state === 'running') {
+        throw new GitVaultError('CONFLICT', 'A backup of this job is running. Wait for it to finish, then delete the job.', { details: { reason: 'RUN_ACTIVE', runId: active.id } });
+      }
+      await this.deps.jobs.delete(id);
+    });
+    await this.deps.system.audit({ at: now, action: 'job.delete', targetType: 'job', targetId: id, ip, details: { name: job.name } });
   }
 
   /** "Run now": idempotent; returns the active run if there already is one. */
-  requestRun(id: number): { run: RunRow; created: boolean } {
-    const job = this.require(id);
+  async requestRun(id: number): Promise<{ run: RunRow; created: boolean }> {
+    const job = await this.require(id);
     if (job.archivedAt || !job.enabled) throw new GitVaultError('CONFLICT', 'Enable the job before running it.');
     const now = this.deps.clock.now();
-    return this.deps.runs.transaction(() => {
-      const active = this.deps.runs.activeRunForJob(id);
+    return this.deps.runs.transaction(async () => {
+      const active = await this.deps.runs.activeRunForJob(id);
       if (active) return { run: active, created: false };
-      const run = this.deps.runs.enqueue({ jobId: id, sourceRepositoryId: job.sourceRepositoryId, trigger: 'manual', notBefore: now, now });
-      if (!run) return { run: this.deps.runs.activeRunForJob(id)!, created: false };
+      const run = await this.deps.runs.enqueue({ jobId: id, sourceRepositoryId: job.sourceRepositoryId, trigger: 'manual', notBefore: now, now });
+      if (!run) return { run: (await this.deps.runs.activeRunForJob(id))!, created: false };
       return { run, created: true };
     });
   }
@@ -410,39 +428,39 @@ export class JobService {
    * After a credential's GitHub identity changes, ownership of destinations may change.
    * Jobs whose mappings no longer satisfy the shared-prefix rule are disabled (API contract §6).
    */
-  afterCredentialIdentityChange(credentialId: number, newLogin: string): { id: number; name: string; reason: string }[] {
+  async afterCredentialIdentityChange(credentialId: number, newLogin: string): Promise<{ id: number; name: string; reason: string }[]> {
     const disabled: { id: number; name: string; reason: string }[] = [];
     const now = this.deps.clock.now();
-    for (const job of this.deps.jobs.list()) {
+    for (const job of await this.deps.jobs.list()) {
       if (job.destinationCredentialId !== credentialId) continue;
-      const repo = this.deps.repos.get(job.destinationRepositoryId)!;
+      const repo = (await this.deps.repos.get(job.destinationRepositoryId))!;
       const ownership: Ownership = repo.ownerLogin.toLowerCase() === newLogin.toLowerCase() ? 'owned' : 'shared';
       if (ownership === job.destinationOwnership) continue;
       const violations = validateMappings(job.mappings, ownership);
-      this.deps.jobs.update(job.id, { destinationOwnership: ownership, ...(violations.length > 0 ? { enabled: false } : {}) }, now);
+      await this.deps.jobs.update(job.id, { destinationOwnership: ownership, ...(violations.length > 0 ? { enabled: false } : {}) }, now);
       if (violations.length > 0 && job.enabled) {
-        this.deps.runs.cancelQueuedForJob(job.id, now);
+        await this.deps.runs.cancelQueuedForJob(job.id, now);
         disabled.push({ id: job.id, name: job.name, reason: 'Destination is now shared; branch names must start with gitvault/.' });
       }
     }
     return disabled;
   }
 
-  get(id: number): JobRecord {
+  get(id: number): Promise<JobRecord> {
     return this.require(id);
   }
 
   // ---------------------------------------------------------------- helpers
 
-  private require(id: number): JobRecord {
-    const job = this.deps.jobs.get(id);
+  private async require(id: number): Promise<JobRecord> {
+    const job = await this.deps.jobs.get(id);
     if (!job) throw new GitVaultError('NOT_FOUND', 'Job not found.');
     return job;
   }
 
-  private draftFrom(job: JobRecord, patch: Partial<JobUpdate>): JobDraft {
-    const src = this.deps.repos.get(job.sourceRepositoryId)!;
-    const dst = this.deps.repos.get(job.destinationRepositoryId)!;
+  private async draftFrom(job: JobRecord, patch: Partial<JobUpdate>): Promise<JobDraft> {
+    const src = (await this.deps.repos.get(job.sourceRepositoryId))!;
+    const dst = (await this.deps.repos.get(job.destinationRepositoryId))!;
     let source: SourceSelection;
     if (src.provider === 'local') {
       const { mode, remote } = parseRefPrefix(job.sourceRefPrefix);
@@ -472,7 +490,7 @@ export class JobService {
   private async inspect(sel: RepoSelection, path: 'source' | 'destination', issues: ValidationIssue[]): Promise<DiscoveredRepo | null> {
     let login: string;
     try {
-      login = this.deps.credentials.get(sel.credentialId).githubLogin;
+      login = (await this.deps.credentials.get(sel.credentialId)).githubLogin;
     } catch {
       issues.push({ path: `${path}.credentialId`, message: 'Credential not found.' });
       return null;
@@ -498,41 +516,42 @@ export class JobService {
   }
 
   /** Internal repo id if known; otherwise a negative stand-in so a new repo can still form a self-loop. */
-  private repoKey(e: ResolvedEndpoint, side: 0 | 1): number {
-    if (e.kind === 'github') return this.deps.repos.getByGithubId(e.repo.ref.githubId)?.id ?? -e.repo.ref.githubId;
-    const row = this.deps.repos.getByLocation(e.kind, e.kind === 'local' ? e.path : e.url);
+  private async repoKey(e: ResolvedEndpoint, side: 0 | 1): Promise<number> {
+    if (e.kind === 'github') return (await this.deps.repos.getByGithubId(e.repo.ref.githubId))?.id ?? -e.repo.ref.githubId;
+    const row = await this.deps.repos.getByLocation(e.kind, e.kind === 'local' ? e.path : e.url);
     return row?.id ?? Number.MIN_SAFE_INTEGER + side;
   }
 
-  private recheckInsideTransaction(srcId: number, dstId: number, mappings: RawMapping[], excludeJobId?: number): void {
+  private async recheckInsideTransaction(srcId: number, dstId: number, mappings: RawMapping[], excludeJobId?: number): Promise<void> {
     const proposed: SyncEdge[] = mappings.map((m) => ({ from: { repoId: srcId, branch: m.source }, to: { repoId: dstId, branch: m.destination } }));
-    const cycle = findCycle(this.deps.jobs.enabledEdges(excludeJobId), proposed);
-    if (cycle) throw GitVaultError.validation('This job would create a sync loop.', [{ path: 'mappings', message: this.describeCycle(cycle) }], { cycle: this.cycleDetails(cycle) });
-    const conflicts = this.deps.jobs.destinationConflicts(dstId, mappings.map((m) => m.destination), excludeJobId);
+    const cycle = findCycle(await this.deps.jobs.enabledEdges(excludeJobId), proposed);
+    if (cycle) throw GitVaultError.validation('This job would create a sync loop.', [{ path: 'mappings', message: await this.describeCycle(cycle) }], { cycle: await this.cycleDetails(cycle) });
+    const conflicts = await this.deps.jobs.destinationConflicts(dstId, mappings.map((m) => m.destination), excludeJobId);
     if (conflicts.length > 0) {
       throw GitVaultError.validation('A destination branch is already used by another job.',
         conflicts.map((c) => ({ path: `mappings.${mappings.findIndex((m) => m.destination === c.branch)}.destination`, message: `Already used by job "${c.jobName}".` })));
     }
   }
 
-  private throwIfInvalid(v: DraftValidation): void {
+  private async throwIfInvalid(v: DraftValidation): Promise<void> {
     if (v.issues.length === 0) return;
     const message = v.cycle ? 'This job would create a sync loop.' : 'Some fields are invalid.';
-    throw GitVaultError.validation(message, v.issues, v.cycle ? { cycle: this.cycleDetails(v.cycle) } : undefined);
+    throw GitVaultError.validation(message, v.issues, v.cycle ? { cycle: await this.cycleDetails(v.cycle) } : undefined);
   }
 
-  private repoLabel(repoId: number): string {
+  private async repoLabel(repoId: number): Promise<string> {
     if (repoId < 0) return repoId < -1e15 ? 'the new location' : `repository #${-repoId}`;
-    const r = this.deps.repos.get(repoId);
+    const r = await this.deps.repos.get(repoId);
     return r ? repoDisplayName(r) : `repository ${repoId}`;
   }
 
-  private describeCycle(cycle: SyncNode[]): string {
-    return cycle.map((n) => `${this.repoLabel(n.repoId)}:${n.branch}`).join(' → ');
+  private async describeCycle(cycle: SyncNode[]): Promise<string> {
+    const parts = await Promise.all(cycle.map(async (n) => `${await this.repoLabel(n.repoId)}:${n.branch}`));
+    return parts.join(' → ');
   }
 
-  private cycleDetails(cycle: SyncNode[]) {
-    return cycle.map((n) => ({ repo: this.repoLabel(n.repoId), branch: n.branch }));
+  private async cycleDetails(cycle: SyncNode[]): Promise<{ repo: string; branch: string }[]> {
+    return Promise.all(cycle.map(async (n) => ({ repo: await this.repoLabel(n.repoId), branch: n.branch })));
   }
 }
 

@@ -20,9 +20,9 @@ export class LocalWatcher {
   async tick(): Promise<{ enqueued: number[] }> {
     const enqueued: number[] = [];
     const live = new Set<number>();
-    for (const job of this.deps.jobs.list()) {
+    for (const job of await this.deps.jobs.list()) {
       if (!job.enabled || !job.watchChanges) continue;
-      const repo = this.deps.repos.get(job.sourceRepositoryId);
+      const repo = await this.deps.repos.get(job.sourceRepositoryId);
       if (!repo || repo.provider !== 'local' || !repo.location) continue;
       live.add(job.id);
 
@@ -39,12 +39,12 @@ export class LocalWatcher {
       const previous = this.seen.get(job.id);
       if (previous === signature) continue;
 
-      if (this.deps.runs.activeRunForJob(job.id)) continue; // look again next tick, once that run is done
+      if (await this.deps.runs.activeRunForJob(job.id)) continue; // look again next tick, once that run is done
 
       let changed: boolean;
       if (previous === undefined) {
-        if (this.deps.runs.latestRun(job.id)?.state === 'needs_attention') { this.seen.set(job.id, signature); continue; }
-        const backedUp = this.deps.runs.branchStatus(job.id);
+        if ((await this.deps.runs.latestRun(job.id))?.state === 'needs_attention') { this.seen.set(job.id, signature); continue; }
+        const backedUp = await this.deps.runs.branchStatus(job.id);
         changed = tips.some((t) => t.sha !== null && backedUp.get(t.destination)?.lastSha !== t.sha);
       } else {
         changed = true;
@@ -53,7 +53,7 @@ export class LocalWatcher {
       if (!changed) continue;
 
       const now = this.deps.clock.now();
-      const run = this.deps.runs.enqueue({ jobId: job.id, sourceRepositoryId: job.sourceRepositoryId, trigger: 'change', notBefore: now, now });
+      const run = await this.deps.runs.enqueue({ jobId: job.id, sourceRepositoryId: job.sourceRepositoryId, trigger: 'change', notBefore: now, now });
       if (run) enqueued.push(run.id);
     }
     for (const id of this.seen.keys()) if (!live.has(id)) this.seen.delete(id);

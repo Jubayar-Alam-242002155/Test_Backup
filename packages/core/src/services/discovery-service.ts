@@ -25,22 +25,22 @@ export class DiscoveryService {
   ) {}
 
   async listRepositories(credentialId: number, refresh = false): Promise<{ items: DiscoveredRepo[]; cachedAt: Date }> {
-    const login = this.deps.credentials.get(credentialId).githubLogin;
-    const entry = await this.cached(`repos:${credentialId}`, this.ttl.reposMs, refresh, () =>
-      this.deps.provider.listRepositories(this.deps.credentials.reveal(credentialId)));
+    const login = (await this.deps.credentials.get(credentialId)).githubLogin;
+    const entry = await this.cached(`repos:${credentialId}`, this.ttl.reposMs, refresh, async () =>
+      this.deps.provider.listRepositories(await this.deps.credentials.reveal(credentialId)));
     return { items: entry.value.map((r) => ({ ...r, ownership: ownershipOf(r, login) })), cachedAt: entry.at };
   }
 
   async getRepository(credentialId: number, githubId: number): Promise<DiscoveredRepo> {
-    const login = this.deps.credentials.get(credentialId).githubLogin;
-    const info = await this.deps.provider.getRepositoryById(this.deps.credentials.reveal(credentialId), githubId);
+    const login = (await this.deps.credentials.get(credentialId)).githubLogin;
+    const info = await this.deps.provider.getRepositoryById(await this.deps.credentials.reveal(credentialId), githubId);
     return { ...info, ownership: ownershipOf(info, login) };
   }
 
   async listBranches(credentialId: number, githubId: number, refresh = false): Promise<{ items: DiscoveredBranch[]; cachedAt: Date }> {
     const repo = await this.getRepository(credentialId, githubId);
-    const entry = await this.cached(`branches:${credentialId}:${githubId}`, this.ttl.branchesMs, refresh, () =>
-      this.deps.provider.listBranches(this.deps.credentials.reveal(credentialId), repo.ref));
+    const entry = await this.cached(`branches:${credentialId}:${githubId}`, this.ttl.branchesMs, refresh, async () =>
+      this.deps.provider.listBranches(await this.deps.credentials.reveal(credentialId), repo.ref));
     return {
       items: entry.value.map((b) => {
         const valid = parseBranchName(b.name);
@@ -54,8 +54,8 @@ export class DiscoveryService {
   async resolveUrl(credentialId: number, url: string): Promise<DiscoveredRepo> {
     const ref = parseGitHubUrl(url);
     if (!ref) throw GitVaultError.validation('Only github.com repositories are supported in this version.', [{ path: 'url', message: 'Use https://github.com/owner/repository' }]);
-    const login = this.deps.credentials.get(credentialId).githubLogin;
-    const info = await this.deps.provider.getRepository(this.deps.credentials.reveal(credentialId), ref.owner, ref.name);
+    const login = (await this.deps.credentials.get(credentialId)).githubLogin;
+    const info = await this.deps.provider.getRepository(await this.deps.credentials.reveal(credentialId), ref.owner, ref.name);
     return { ...info, ownership: ownershipOf(info, login) };
   }
 

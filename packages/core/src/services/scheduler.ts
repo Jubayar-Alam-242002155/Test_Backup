@@ -13,20 +13,20 @@ const CATCH_UP_GRACE_MS = 2 * 60_000;
 export class Scheduler {
   constructor(private readonly deps: { jobs: JobStore; runs: RunStore; clock: Clock; logger: Logger }) {}
 
-  tick(): { enqueued: number[] } {
+  async tick(): Promise<{ enqueued: number[] }> {
     const now = this.deps.clock.now();
     const enqueued: number[] = [];
-    this.deps.jobs.transaction(() => {
-      for (const job of this.deps.jobs.dueJobs(now)) {
+    await this.deps.jobs.transaction(async () => {
+      for (const job of await this.deps.jobs.dueJobs(now)) {
         const late = now.getTime() - job.nextRunAt.getTime() > CATCH_UP_GRACE_MS;
-        if (!this.deps.runs.activeRunForJob(job.id)) {
-          const run = this.deps.runs.enqueue({
+        if (!(await this.deps.runs.activeRunForJob(job.id))) {
+          const run = await this.deps.runs.enqueue({
             jobId: job.id, sourceRepositoryId: job.sourceRepositoryId,
             trigger: late ? 'catch_up' : 'scheduled', notBefore: now, now,
           });
           if (run) enqueued.push(run.id);
         }
-        this.deps.jobs.setNextRunAt(job.id, nextRunAfter(job.schedule, job.scheduleAnchorAt, now));
+        await this.deps.jobs.setNextRunAt(job.id, nextRunAfter(job.schedule, job.scheduleAnchorAt, now));
       }
     });
     if (enqueued.length > 0) this.deps.logger.info('scheduled runs', { count: enqueued.length });

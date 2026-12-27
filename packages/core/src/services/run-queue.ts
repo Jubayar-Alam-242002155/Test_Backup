@@ -12,12 +12,12 @@ export const BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000];
 export class RunQueue {
   constructor(private readonly deps: { runs: RunStore; clock: Clock; logger: Logger }) {}
 
-  claimNext(workerId: string): RunRow | undefined {
+  claimNext(workerId: string): Promise<RunRow | undefined> {
     return this.deps.runs.claimNext(this.deps.clock.now(), workerId);
   }
 
   /** Records a finished run. Transient failures with attempts left become "retrying" + a new queued attempt. */
-  complete(run: RunRow, outcome: SyncOutcome): { state: RunState; retryRunId: number | null } {
+  async complete(run: RunRow, outcome: SyncOutcome): Promise<{ state: RunState; retryRunId: number | null }> {
     const now = this.deps.clock.now();
     const branches = outcome.branches.map(toInsert);
     const retryable = outcome.state === 'failed' && isRetryable(outcome);
@@ -25,15 +25,15 @@ export class RunQueue {
     const state: RunState = canRetry ? 'retrying' : outcome.state;
 
     let retryRunId: number | null = null;
-    this.deps.runs.transaction(() => {
-      this.deps.runs.finish(run.id, {
+    await this.deps.runs.transaction(async () => {
+      await this.deps.runs.finish(run.id, {
         state, finishedAt: now, branches,
         errorCategory: outcome.error?.category ?? null,
         errorMessage: outcome.error?.userMessage ?? null,
       });
       if (canRetry) {
         const wait = retryDelay(outcome.error, run.attempt, now);
-        const next = this.deps.runs.enqueue({
+        const next = await this.deps.runs.enqueue({
           jobId: run.jobId, sourceRepositoryId: run.sourceRepositoryId, trigger: 'retry',
           attempt: run.attempt + 1, previousRunId: run.id, notBefore: new Date(now.getTime() + wait), now,
         });

@@ -86,24 +86,25 @@ export class QueryService {
     credentials: CredentialService; provider: GitProvider; clock: Clock; appVersion: string;
   }) {}
 
-  listJobs(includeArchived = false): JobSummaryView[] {
-    return this.deps.jobs.list(includeArchived).map((j) => this.summary(j));
+  async listJobs(includeArchived = false): Promise<JobSummaryView[]> {
+    const jobs = await this.deps.jobs.list(includeArchived);
+    return Promise.all(jobs.map((j) => this.summary(j)));
   }
 
-  jobDetail(id: number): JobDetailView {
-    const job = this.deps.jobs.get(id);
+  async jobDetail(id: number): Promise<JobDetailView> {
+    const job = await this.deps.jobs.get(id);
     if (!job) throw new GitVaultError('NOT_FOUND', 'Job not found.');
-    const status = this.deps.runs.branchStatus(id);
-    const cred = (cid: number | null) => {
+    const status = await this.deps.runs.branchStatus(id);
+    const cred = async (cid: number | null) => {
       if (cid === null) return null;
-      try { return { id: cid, label: this.deps.credentials.get(cid).label }; } catch { return { id: cid, label: '(deleted)' }; }
+      try { return { id: cid, label: (await this.deps.credentials.get(cid)).label }; } catch { return { id: cid, label: '(deleted)' }; }
     };
-    const src = this.deps.repos.get(job.sourceRepositoryId)!;
+    const src = (await this.deps.repos.get(job.sourceRepositoryId))!;
     const ref = parseRefPrefix(job.sourceRefPrefix);
     return {
-      ...this.summary(job),
-      sourceCredential: cred(job.sourceCredentialId),
-      destinationCredential: cred(job.destinationCredentialId),
+      ...(await this.summary(job)),
+      sourceCredential: await cred(job.sourceCredentialId),
+      destinationCredential: await cred(job.destinationCredentialId),
       localSource: src.provider === 'local' ? { refMode: ref.mode, remote: ref.remote, fetchFirst: job.sourceFetchFirst, watchChanges: job.watchChanges } : null,
       mappings: job.mappings.map((m) => {
         const s = status.get(m.destination);
@@ -120,45 +121,45 @@ export class QueryService {
     };
   }
 
-  listRuns(f: { jobId?: number; states?: RunState[]; limit: number; before?: number }): { items: RunSummaryView[]; nextBefore: number | null } {
-    const rows = this.deps.runs.list(f);
-    return { items: rows.map((r) => this.runSummary(r, r.jobName)), nextBefore: rows.length === f.limit ? rows[rows.length - 1]!.id : null };
+  async listRuns(f: { jobId?: number; states?: RunState[]; limit: number; before?: number; search?: string }): Promise<{ items: RunSummaryView[]; nextBefore: number | null }> {
+    const rows = await this.deps.runs.list(f);
+    return { items: await Promise.all(rows.map((r) => this.runSummary(r, r.jobName))), nextBefore: rows.length === f.limit ? rows[rows.length - 1]!.id : null };
   }
 
-  runDetail(id: number): RunDetailView {
-    const run = this.deps.runs.get(id);
+  async runDetail(id: number): Promise<RunDetailView> {
+    const run = await this.deps.runs.get(id);
     if (!run) throw new GitVaultError('NOT_FOUND', 'Run not found.');
-    const job = this.deps.jobs.get(run.jobId);
-    const src = job ? this.deps.repos.get(job.sourceRepositoryId) : undefined;
-    const dst = job ? this.deps.repos.get(job.destinationRepositoryId) : undefined;
+    const job = await this.deps.jobs.get(run.jobId);
+    const src = job ? await this.deps.repos.get(job.sourceRepositoryId) : undefined;
+    const dst = job ? await this.deps.repos.get(job.destinationRepositoryId) : undefined;
     const ctx = { src: src ? repoDisplayName(src) : 'the source', dst: dst ? repoDisplayName(dst) : 'the destination' };
-    const branches = this.deps.runs.branchResults(id).map((b) => this.branchView(b, ctx));
+    const branches = (await this.deps.runs.branchResults(id)).map((b) => this.branchView(b, ctx));
     return {
-      ...this.runSummary(run, job?.name ?? '(deleted job)'),
+      ...(await this.runSummary(run, job?.name ?? '(deleted job)')),
       previousRunId: run.previousRunId,
       workerId: run.workerId,
       branches,
-      suggestedAction: suggestAction(run, branches, job ? this.credentialLabels(job) : null),
+      suggestedAction: suggestAction(run, branches, job ? await this.credentialLabels(job) : null),
     };
   }
 
-  runSteps(id: number, afterSeq: number) {
-    const run = this.deps.runs.get(id);
+  async runSteps(id: number, afterSeq: number) {
+    const run = await this.deps.runs.get(id);
     if (!run) throw new GitVaultError('NOT_FOUND', 'Run not found.');
-    const items = this.deps.runs.steps(id, afterSeq).map((s) => ({ seq: s.seq, at: s.at, level: s.level, message: s.message }));
+    const items = (await this.deps.runs.steps(id, afterSeq)).map((s) => ({ seq: s.seq, at: s.at, level: s.level, message: s.message }));
     const complete = run.state !== 'queued' && run.state !== 'running';
     return { items, lastSeq: items.length > 0 ? items[items.length - 1]!.seq : afterSeq, complete };
   }
 
-  workerStatus(): { lastBeatAt: Date | null; healthy: boolean; version: string | null } {
-    const hb = this.deps.system.lastHeartbeat();
+  async workerStatus(): Promise<{ lastBeatAt: Date | null; healthy: boolean; version: string | null }> {
+    const hb = await this.deps.system.lastHeartbeat();
     const now = this.deps.clock.now().getTime();
     return { lastBeatAt: hb?.lastBeatAt ?? null, healthy: !!hb && now - hb.lastBeatAt.getTime() < WORKER_HEALTHY_MS, version: hb?.version ?? null };
   }
 
-  dashboard() {
-    const jobs = this.listJobs();
-    const worker = this.workerStatus();
+  async dashboard() {
+    const jobs = await this.listJobs();
+    const worker = await this.workerStatus();
     const counts = {
       jobs: jobs.length,
       healthy: jobs.filter((j) => j.health === 'healthy' || j.health === 'warning').length,
@@ -173,22 +174,23 @@ export class QueryService {
         ? 'The backup worker has stopped responding. Scheduled backups are not running.'
         : 'The backup worker has not started yet. Scheduled backups are not running.' });
     }
-    for (const c of this.deps.credentials.list()) {
+    for (const c of await this.deps.credentials.list()) {
       if (c.expired) banners.push({ kind: 'CREDENTIAL_EXPIRED', link: '/credentials', message: `Token "${c.label}" has expired. Backups using it will fail.` });
       else if (c.expiringSoon) banners.push({ kind: 'CREDENTIAL_EXPIRING', link: '/credentials', message: `Token "${c.label}" expires on ${c.expiresAt!.toISOString().slice(0, 10)}.` });
     }
     if (counts.needsAttention > 0) banners.push({ kind: 'JOBS_NEED_ATTENTION', link: '/', message: `${counts.needsAttention} job(s) need your attention.` });
-    return { worker, counts, jobs, banners, anyRunActive: this.deps.runs.anyActive() };
+    return { worker, counts, jobs, banners, anyRunActive: await this.deps.runs.anyActive() };
   }
 
   /** FR-REC-1/2: copyable commands to restore from the backup. */
-  restore(id: number) {
-    const detail = this.jobDetail(id);
-    const dst = this.deps.repos.get(this.deps.jobs.get(id)!.destinationRepositoryId)!;
+  async restore(id: number) {
+    const detail = await this.jobDetail(id);
+    const job = (await this.deps.jobs.get(id))!;
+    const dst = (await this.deps.repos.get(job.destinationRepositoryId))!;
     const cloneUrl = dst.provider === 'github'
       ? this.deps.provider.cloneUrl({ provider: 'github', githubId: dst.githubId!, owner: dst.ownerLogin, name: dst.name })
       : dst.location!;
-    const status = this.deps.runs.branchStatus(id);
+    const status = await this.deps.runs.branchStatus(id);
     const notes: string[] = [];
     const branches = detail.mappings.map((m) => {
       const s = status.get(m.destination);
@@ -205,20 +207,20 @@ export class QueryService {
 
   // ---------------------------------------------------------------- helpers
 
-  private summary(job: JobRecord): JobSummaryView {
-    const src = this.deps.repos.get(job.sourceRepositoryId)!;
-    const dst = this.deps.repos.get(job.destinationRepositoryId)!;
-    const latest = this.deps.runs.latestRun(job.id);
-    const lastSuccessAt = this.deps.runs.lastSuccessAt(job.id);
+  private async summary(job: JobRecord): Promise<JobSummaryView> {
+    const src = (await this.deps.repos.get(job.sourceRepositoryId))!;
+    const dst = (await this.deps.repos.get(job.destinationRepositoryId))!;
+    const latest = await this.deps.runs.latestRun(job.id);
+    const lastSuccessAt = await this.deps.runs.lastSuccessAt(job.id);
     const warnings = new Set<JobWarning>();
-    for (const s of this.deps.runs.branchStatus(job.id).values()) {
+    for (const s of (await this.deps.runs.branchStatus(job.id)).values()) {
       if (s.lfs) warnings.add('LFS_DETECTED');
       if (s.submodules) warnings.add('SUBMODULES_DETECTED');
     }
     for (const cid of new Set([job.sourceCredentialId, job.destinationCredentialId])) {
       if (cid === null) continue;
       try {
-        const c = this.deps.credentials.get(cid);
+        const c = await this.deps.credentials.get(cid);
         if (c.expired) warnings.add('CREDENTIAL_EXPIRED');
         else if (c.expiringSoon) warnings.add('CREDENTIAL_EXPIRING');
       } catch { /* credential gone */ }
@@ -238,8 +240,8 @@ export class QueryService {
     };
   }
 
-  private runSummary(r: RunRow, jobName: string): RunSummaryView {
-    const next = r.state === 'retrying' || r.state === 'interrupted' ? this.deps.runs.nextAttempt(r.id) : undefined;
+  private async runSummary(r: RunRow, jobName: string): Promise<RunSummaryView> {
+    const next = r.state === 'retrying' || r.state === 'interrupted' ? await this.deps.runs.nextAttempt(r.id) : undefined;
     return {
       id: r.id, jobId: r.jobId, jobName, attempt: r.attempt, trigger: r.trigger, state: r.state,
       queuedAt: r.queuedAt, startedAt: r.startedAt, finishedAt: r.finishedAt,
@@ -263,12 +265,12 @@ export class QueryService {
     };
   }
 
-  private credentialLabels(job: JobRecord): Labels {
-    const label = (id: number | null) => {
+  private async credentialLabels(job: JobRecord): Promise<Labels> {
+    const label = async (id: number | null) => {
       if (id === null) return 'your git login';
-      try { return this.deps.credentials.get(id).label; } catch { return 'the token'; }
+      try { return (await this.deps.credentials.get(id)).label; } catch { return 'the token'; }
     };
-    return { source: label(job.sourceCredentialId), destination: label(job.destinationCredentialId), gitLogin: job.sourceCredentialId === null || job.destinationCredentialId === null };
+    return { source: await label(job.sourceCredentialId), destination: await label(job.destinationCredentialId), gitLogin: job.sourceCredentialId === null || job.destinationCredentialId === null };
   }
 }
 

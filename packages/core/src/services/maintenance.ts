@@ -16,11 +16,11 @@ export class Recovery {
   async run(): Promise<{ interrupted: number; requeued: number; locksRemoved: number }> {
     const now = this.deps.clock.now();
     let requeued = 0;
-    const interrupted = this.deps.runs.transaction(() => {
-      const rows = this.deps.runs.interruptRunning(now);
+    const interrupted = await this.deps.runs.transaction(async () => {
+      const rows = await this.deps.runs.interruptRunning(now);
       for (const r of rows) {
         if (r.attempt >= MAX_ATTEMPTS) continue;
-        const next = this.deps.runs.enqueue({
+        const next = await this.deps.runs.enqueue({
           jobId: r.jobId, sourceRepositoryId: r.sourceRepositoryId, trigger: 'recovery',
           attempt: r.attempt + 1, previousRunId: r.id, notBefore: now, now,
         });
@@ -30,7 +30,7 @@ export class Recovery {
     });
     // Safe: no git process is running yet (the worker pool starts after recovery).
     let locksRemoved = 0;
-    for (const m of this.deps.repos.listMirrors()) locksRemoved += await this.deps.git.removeStaleLocks(m.path);
+    for (const m of await this.deps.repos.listMirrors()) locksRemoved += await this.deps.git.removeStaleLocks(m.path);
     if (interrupted > 0 || locksRemoved > 0) this.deps.logger.warn('recovered after unclean stop', { interrupted, requeued, locksRemoved });
     return { interrupted, requeued, locksRemoved };
   }
@@ -49,7 +49,7 @@ export class Housekeeping {
 
   constructor(
     private readonly deps: { runs: RunStore; jobs: JobStore; repos: RepositoryStore; auth: AuthStore; system: SystemStore; git: GitOps; clock: Clock; logger: Logger },
-    private readonly config: () => HousekeepingConfig,
+    private readonly config: () => HousekeepingConfig | Promise<HousekeepingConfig>,
   ) {}
 
   /** Called hourly: one mirror integrity check per call; the daily cleanup once per day. */
@@ -64,37 +64,38 @@ export class Housekeeping {
 
   async daily(now: Date): Promise<Record<string, number>> {
     const { runs, auth, system } = this.deps;
+    const cfg = await this.config();
     const result = {
-      runs: runs.deleteOldRuns(new Date(now.getTime() - this.config().runRetentionDays * DAY)),
-      steps: runs.deleteOldSteps(new Date(now.getTime() - this.config().stepRetentionDays * DAY)),
-      sessions: auth.deleteExpiredSessions(now),
-      loginAttempts: auth.deleteLoginAttemptsBefore(new Date(now.getTime() - 30 * DAY)),
-      audit: system.deleteAuditBefore(new Date(now.getTime() - this.config().auditRetentionDays * DAY)),
-      mirrors: await this.removeUnusedMirrors(now),
+      runs: await runs.deleteOldRuns(new Date(now.getTime() - cfg.runRetentionDays * DAY)),
+      steps: await runs.deleteOldSteps(new Date(now.getTime() - cfg.stepRetentionDays * DAY)),
+      sessions: await auth.deleteExpiredSessions(now),
+      loginAttempts: await auth.deleteLoginAttemptsBefore(new Date(now.getTime() - 30 * DAY)),
+      audit: await system.deleteAuditBefore(new Date(now.getTime() - cfg.auditRetentionDays * DAY)),
+      mirrors: await this.removeUnusedMirrors(now, cfg.unusedMirrorDays),
     };
-    system.pruneHeartbeats(new Date(now.getTime() - 7 * DAY));
+    await system.pruneHeartbeats(new Date(now.getTime() - 7 * DAY));
     this.deps.logger.info('housekeeping done', result);
     return result;
   }
 
-  private async removeUnusedMirrors(now: Date): Promise<number> {
-    const referenced = new Set(this.deps.jobs.list(false).filter((j) => j.enabled).map((j) => j.sourceRepositoryId));
+  private async removeUnusedMirrors(now: Date, unusedMirrorDays: number): Promise<number> {
+    const referenced = new Set((await this.deps.jobs.list(false)).filter((j) => j.enabled).map((j) => j.sourceRepositoryId));
     let removed = 0;
-    for (const m of this.deps.repos.unusedMirrors(new Date(now.getTime() - this.config().unusedMirrorDays * DAY))) {
+    for (const m of await this.deps.repos.unusedMirrors(new Date(now.getTime() - unusedMirrorDays * DAY))) {
       if (referenced.has(m.repositoryId)) continue;
       await rm(m.path, { recursive: true, force: true });
-      this.deps.repos.deleteMirror(m.id);
+      await this.deps.repos.deleteMirror(m.id);
       removed++;
     }
     return removed;
   }
 
   private async checkOneMirror(now: Date): Promise<void> {
-    const mirrors = this.deps.repos.listMirrors().filter((m) => m.lastFetchAt !== null);
+    const mirrors = (await this.deps.repos.listMirrors()).filter((m) => m.lastFetchAt !== null);
     const due = mirrors.sort((a, b) => (a.lastFsckAt?.getTime() ?? 0) - (b.lastFsckAt?.getTime() ?? 0))[0];
     if (!due || (due.lastFsckAt && now.getTime() - due.lastFsckAt.getTime() < DAY)) return;
     const { ok, output } = await this.deps.git.fsck(due.path);
-    this.deps.repos.markChecked(due.repositoryId, ok, now);
+    await this.deps.repos.markChecked(due.repositoryId, ok, now);
     if (!ok) {
       // The mirror is a disposable cache: delete it; the next run fetches it again.
       this.deps.logger.warn('mirror failed integrity check; it will be re-fetched', { path: due.path, output });

@@ -20,13 +20,13 @@ const LIMITS: Record<keyof OwnerSettings, [number, number]> = {
 export class SettingsService {
   constructor(private readonly deps: { system: SystemStore; clock: Clock }, private readonly defaults: OwnerSettings) {}
 
-  get(): OwnerSettings & { updatedAt: Date } {
-    const stored = this.deps.system.getSetting<Partial<OwnerSettings>>(KEY);
+  async get(): Promise<OwnerSettings & { updatedAt: Date }> {
+    const stored = await this.deps.system.getSetting<Partial<OwnerSettings>>(KEY);
     return { ...this.defaults, ...(stored?.value ?? {}), updatedAt: stored?.updatedAt ?? new Date(0) };
   }
 
-  update(patch: Partial<OwnerSettings>, expectedUpdatedAt: Date, ip: string | null): OwnerSettings & { updatedAt: Date } {
-    const current = this.get();
+  async update(patch: Partial<OwnerSettings>, expectedUpdatedAt: Date, ip: string | null): Promise<OwnerSettings & { updatedAt: Date }> {
+    const current = await this.get();
     assertFresh(current.updatedAt, expectedUpdatedAt);
     const fields: { path: string; message: string }[] = [];
     for (const [k, v] of Object.entries(patch) as [keyof OwnerSettings, number][]) {
@@ -36,8 +36,8 @@ export class SettingsService {
     if (fields.length > 0) throw GitVaultError.validation('Some settings are invalid.', fields);
     const { updatedAt: _u, ...values } = current;
     const now = this.deps.clock.now();
-    this.deps.system.setSetting(KEY, { ...values, ...patch }, now);
-    this.deps.system.audit({ at: now, action: 'settings.update', ip, details: patch });
+    await this.deps.system.setSetting(KEY, { ...values, ...patch }, now);
+    await this.deps.system.audit({ at: now, action: 'settings.update', ip, details: patch });
     return this.get();
   }
 }

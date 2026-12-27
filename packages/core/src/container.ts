@@ -48,7 +48,7 @@ export function createContainer(d: ContainerDeps) {
   const auth = new AuthService({ store: stores.auth, system: stores.system, hasher: d.hasher, clock: d.clock }, { ...DEFAULT_AUTH_CONFIG, ...d.auth });
   const credentials = new CredentialService(
     { store: stores.credentials, system: stores.system, cipher: d.cipher, provider: d.provider, clock: d.clock },
-    () => settings.get().credentialExpiryWarningDays,
+    async () => (await settings.get()).credentialExpiryWarningDays,
   );
   const discovery = new DiscoveryService({ provider: d.provider, credentials, clock: d.clock });
   const jobs = new JobService({ jobs: stores.jobs, runs: stores.runs, repos: stores.repos, system: stores.system, credentials, discovery, clock: d.clock, git: d.git, localRoots: d.localRoots ?? [homedir()] });
@@ -61,8 +61,8 @@ export function createContainer(d: ContainerDeps) {
   const recovery = new Recovery({ runs: stores.runs, repos: stores.repos, git: d.git, clock: d.clock, logger: d.logger });
   const housekeeping = new Housekeeping(
     { runs: stores.runs, jobs: stores.jobs, repos: stores.repos, auth: stores.auth, system: stores.system, git: d.git, clock: d.clock, logger: d.logger },
-    () => {
-      const s = settings.get();
+    async () => {
+      const s = await settings.get();
       return { runRetentionDays: s.runRetentionDays, stepRetentionDays: s.stepRetentionDays, unusedMirrorDays: 30, auditRetentionDays: 730 };
     },
   );

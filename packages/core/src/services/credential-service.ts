@@ -36,19 +36,19 @@ export function sanitizeToken(raw: string): string {
 export class CredentialService {
   constructor(
     private readonly deps: { store: CredentialStore; system: SystemStore; cipher: SecretCipher; provider: GitProvider; clock: Clock },
-    private readonly expiryWarningDays: () => number = () => 14,
+    private readonly expiryWarningDays: () => number | Promise<number> = () => 14,
   ) {}
 
   async add(input: { label: string; token: string }, ip: string | null): Promise<CredentialView> {
     const label = input.label.trim();
     const token = sanitizeToken(input.token);
-    if (this.deps.store.getByLabel(label)) {
+    if (await this.deps.store.getByLabel(label)) {
       throw new GitVaultError('CONFLICT', `A credential named "${label}" already exists.`, { fields: [{ path: 'label', message: 'Choose a different label.' }] });
     }
     const info = await this.deps.provider.inspectToken(token); // nothing is stored if GitHub rejects it
     const now = this.deps.clock.now();
     const publicId = randomUUID();
-    const row = this.deps.store.insert({
+    const row = await this.deps.store.insert({
       publicId, label, provider: 'github',
       ...this.infoColumns(info),
       tokenCiphertext: this.deps.cipher.encrypt(token, aadFor(publicId)),
@@ -56,12 +56,12 @@ export class CredentialService {
       tokenLast4: token.slice(-4),
       lastValidatedAt: now, createdAt: now, updatedAt: now,
     });
-    this.deps.system.audit({ at: now, action: 'credential.add', targetType: 'credential', targetId: row.id, ip, details: { label, login: info.login, type: info.tokenType } });
-    return this.view(row, 0);
+    await this.deps.system.audit({ at: now, action: 'credential.add', targetType: 'credential', targetId: row.id, ip, details: { label, login: info.login, type: info.tokenType } });
+    return await this.view(row, 0);
   }
 
   async rotate(id: number, rawToken: string, confirmIdentityChange: boolean, ip: string | null): Promise<{ view: CredentialView; identityChanged: boolean }> {
-    const row = this.require(id);
+    const row = await this.require(id);
     const token = sanitizeToken(rawToken);
     const info = await this.deps.provider.inspectToken(token);
     const identityChanged = info.userId !== row.githubUserId;
@@ -71,67 +71,68 @@ export class CredentialService {
       });
     }
     const now = this.deps.clock.now();
-    const updated = this.deps.store.update(id, {
+    const updated = await this.deps.store.update(id, {
       ...this.infoColumns(info),
       tokenCiphertext: this.deps.cipher.encrypt(token, aadFor(row.publicId)),
       keyId: this.deps.cipher.keyId,
       tokenLast4: token.slice(-4),
       lastValidatedAt: now, updatedAt: now,
     });
-    this.deps.system.audit({ at: now, action: 'credential.rotate', targetType: 'credential', targetId: id, ip, details: { login: info.login, identityChanged } });
-    return { view: this.view(updated, this.usage(id)), identityChanged };
+    await this.deps.system.audit({ at: now, action: 'credential.rotate', targetType: 'credential', targetId: id, ip, details: { login: info.login, identityChanged } });
+    return { view: await this.view(updated, await this.usage(id)), identityChanged };
   }
 
   async revalidate(id: number): Promise<CredentialView> {
-    const row = this.require(id);
-    const info = await this.deps.provider.inspectToken(this.reveal(id));
+    const row = await this.require(id);
+    const info = await this.deps.provider.inspectToken(await this.reveal(id));
     const now = this.deps.clock.now();
-    const updated = this.deps.store.update(id, { ...this.infoColumns(info), lastValidatedAt: now, updatedAt: now });
+    const updated = await this.deps.store.update(id, { ...this.infoColumns(info), lastValidatedAt: now, updatedAt: now });
     if (info.userId !== row.githubUserId) {
-      this.deps.system.audit({ at: now, action: 'credential.identity_changed', targetType: 'credential', targetId: id, details: { from: row.githubLogin, to: info.login } });
+      await this.deps.system.audit({ at: now, action: 'credential.identity_changed', targetType: 'credential', targetId: id, details: { from: row.githubLogin, to: info.login } });
     }
-    return this.view(updated, this.usage(id));
+    return await this.view(updated, await this.usage(id));
   }
 
-  rename(id: number, label: string, expectedUpdatedAt: Date): CredentialView {
-    const row = this.require(id);
+  async rename(id: number, label: string, expectedUpdatedAt: Date): Promise<CredentialView> {
+    const row = await this.require(id);
     assertFresh(row.updatedAt, expectedUpdatedAt);
     const trimmed = label.trim();
-    const other = this.deps.store.getByLabel(trimmed);
+    const other = await this.deps.store.getByLabel(trimmed);
     if (other && other.id !== id) throw new GitVaultError('CONFLICT', `A credential named "${trimmed}" already exists.`, { fields: [{ path: 'label', message: 'Choose a different label.' }] });
-    return this.view(this.deps.store.update(id, { label: trimmed, updatedAt: this.deps.clock.now() }), this.usage(id));
+    return await this.view(await this.deps.store.update(id, { label: trimmed, updatedAt: this.deps.clock.now() }), await this.usage(id));
   }
 
-  remove(id: number, ip: string | null): void {
-    this.require(id);
-    const jobs = this.deps.store.jobsUsing(id);
+  async remove(id: number, ip: string | null): Promise<void> {
+    await this.require(id);
+    const jobs = await this.deps.store.jobsUsing(id);
     if (jobs.length > 0) {
       throw new GitVaultError('CONFLICT', 'This credential is used by jobs. Change or delete those jobs first.', { details: { reason: 'IN_USE', jobs } });
     }
-    this.deps.store.delete(id);
-    this.deps.system.audit({ at: this.deps.clock.now(), action: 'credential.delete', targetType: 'credential', targetId: id, ip });
+    await this.deps.store.delete(id);
+    await this.deps.system.audit({ at: this.deps.clock.now(), action: 'credential.delete', targetType: 'credential', targetId: id, ip });
   }
 
-  list(): CredentialView[] {
-    return this.deps.store.list().map((r) => this.view(r, r.usedByJobs));
+  async list(): Promise<CredentialView[]> {
+    const rows = await this.deps.store.list();
+    return Promise.all(rows.map((r) => this.view(r, r.usedByJobs)));
   }
 
-  get(id: number): CredentialView {
-    return this.view(this.require(id), this.usage(id));
+  async get(id: number): Promise<CredentialView> {
+    return this.view(await this.require(id), await this.usage(id));
   }
 
   /** Plaintext token for internal use (sync, discovery). Never exposed over HTTP. */
-  reveal(id: number): string {
-    const row = this.require(id);
+  async reveal(id: number): Promise<string> {
+    const row = await this.require(id);
     return this.deps.cipher.decrypt(row.tokenCiphertext, aadFor(row.publicId));
   }
 
-  private usage(id: number): number {
-    return this.deps.store.jobsUsing(id).filter((j) => !j.archived).length;
+  private async usage(id: number): Promise<number> {
+    return (await this.deps.store.jobsUsing(id)).filter((j) => !j.archived).length;
   }
 
-  private require(id: number): CredentialRow {
-    const row = this.deps.store.get(id);
+  private async require(id: number): Promise<CredentialRow> {
+    const row = await this.deps.store.get(id);
     if (!row) throw new GitVaultError('NOT_FOUND', 'Credential not found.');
     return row;
   }
@@ -143,14 +144,15 @@ export class CredentialService {
     };
   }
 
-  private view(r: CredentialRow, usedByJobs: number): CredentialView {
+  private async view(r: CredentialRow, usedByJobs: number): Promise<CredentialView> {
+    const warningDays = await this.expiryWarningDays();
     const now = this.deps.clock.now().getTime();
     const exp = r.expiresAt?.getTime() ?? null;
     return {
       id: r.id, label: r.label, githubLogin: r.githubLogin, githubUserId: r.githubUserId, tokenType: r.tokenType,
       tokenLast4: r.tokenLast4, scopes: r.scopes ? r.scopes.split(',') : null, expiresAt: r.expiresAt,
       expired: exp !== null && exp <= now,
-      expiringSoon: exp !== null && exp > now && exp - now <= this.expiryWarningDays() * DAY,
+      expiringSoon: exp !== null && exp > now && exp - now <= warningDays * DAY,
       lastValidatedAt: r.lastValidatedAt, usedByJobs, createdAt: r.createdAt, updatedAt: r.updatedAt,
     };
   }
