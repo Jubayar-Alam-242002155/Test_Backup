@@ -5,14 +5,160 @@
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
   --color-brand-50: #f0fdfa;
   --color-brand-100: #ccfbf1;
+  --color-brand-300: #5eead4;
+  --color-brand-400: #2dd4bf;
+  --color-brand-500: #14b8a6;
   --color-brand-600: #0d9488;
   --color-brand-700: #0f766e;
   --color-brand-800: #115e59;
 }
 
+/*
+ * Glassmorphism design tokens.
+ * Every surface is frosted glass over a colourful, blurred background:
+ * a translucent fill, a backdrop blur, a 1px light border and a soft top highlight.
+ * Fills are opaque enough to keep body text at 4.5:1 or better on any part of the background.
+ */
+:root {
+  --glass-bg: rgb(255 255 255 / 0.55);
+  --glass-bg-strong: rgb(255 255 255 / 0.72);
+  --glass-bg-subtle: rgb(255 255 255 / 0.35);
+  --glass-border: rgb(255 255 255 / 0.65);
+  --glass-divider: rgb(15 23 42 / 0.08);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.7);
+  --glass-shadow: 0 8px 32px -8px rgb(15 23 42 / 0.18);
+  --glass-blur: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass-bg: rgb(15 23 42 / 0.5);
+    --glass-bg-strong: rgb(15 23 42 / 0.72);
+    --glass-bg-subtle: rgb(30 41 59 / 0.35);
+    --glass-border: rgb(255 255 255 / 0.1);
+    --glass-divider: rgb(255 255 255 / 0.08);
+    --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+    --glass-shadow: 0 8px 32px -8px rgb(0 0 0 / 0.5);
+  }
+}
+/* No blur support, or the user asks for less transparency: solid surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass-bg: rgb(255 255 255 / 0.92); --glass-bg-strong: rgb(255 255 255 / 0.96); --glass-bg-subtle: rgb(255 255 255 / 0.8); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-bg: rgb(255 255 255 / 0.94); --glass-bg-strong: #fff; --glass-bg-subtle: rgb(255 255 255 / 0.85); }
+}
+@media (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark) {
+  :root { --glass-bg: rgb(15 23 42 / 0.95); --glass-bg-strong: #0f172a; --glass-bg-subtle: rgb(30 41 59 / 0.9); }
+}
+
+/* Panels: cards, header, auth box. */
+@utility glass {
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+}
+/* Floating layers that need more opacity: modals, menus. */
+@utility glass-strong {
+  background-color: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 24px 64px -12px rgb(15 23 42 / 0.35);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+/* Controls and nested tiles inside a panel. */
+@utility glass-subtle {
+  background-color: var(--glass-bg-subtle);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+@utility divide-glass {
+  & > :not(:last-child) { border-bottom: 1px solid var(--glass-divider); }
+}
+@utility border-glass {
+  border-color: var(--glass-divider);
+}
+
 @layer base {
   html { color-scheme: light dark; }
-  body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-600; }
-  dialog::backdrop { background: rgb(15 23 42 / 0.5); }
+  body {
+    @apply min-h-screen text-slate-900 antialiased dark:text-slate-100;
+    background-color: #eef2ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background-color: #020617; }
+  }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-600 dark:outline-brand-400; }
+  dialog::backdrop {
+    background: rgb(15 23 42 / 0.35);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  ::selection { @apply bg-brand-500/30; }
+}
+
+/*
+ * The colourful backdrop that the glass blurs: soft colour fields that drift slowly.
+ * It is fixed behind everything (aria-hidden in the markup) and stays still with reduced motion.
+ */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(1200px 800px at 0% 0%, rgb(204 251 241 / 0.9), transparent 60%),
+    radial-gradient(1000px 700px at 100% 0%, rgb(221 214 254 / 0.9), transparent 60%),
+    radial-gradient(900px 700px at 50% 100%, rgb(186 230 253 / 0.9), transparent 60%),
+    #eef2ff;
+}
+.app-backdrop .blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: 0.55;
+  animation: blob-drift 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.app-backdrop .blob-1 { width: 42vmax; height: 42vmax; left: -10vmax; top: -8vmax; background: #2dd4bf; }
+.app-backdrop .blob-2 { width: 36vmax; height: 36vmax; right: -8vmax; top: 10vh; background: #a78bfa; animation-duration: 34s; animation-delay: -6s; }
+.app-backdrop .blob-3 { width: 34vmax; height: 34vmax; left: 30vw; bottom: -14vmax; background: #38bdf8; animation-duration: 40s; animation-delay: -12s; }
+.app-backdrop .grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgb(15 23 42 / 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(15 23 42 / 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+@media (prefers-color-scheme: dark) {
+  .app-backdrop {
+    background:
+      radial-gradient(1200px 800px at 0% 0%, rgb(19 78 74 / 0.55), transparent 60%),
+      radial-gradient(1000px 700px at 100% 0%, rgb(76 29 149 / 0.45), transparent 60%),
+      radial-gradient(900px 700px at 50% 100%, rgb(12 74 110 / 0.5), transparent 60%),
+      #020617;
+  }
+  .app-backdrop .blob { opacity: 0.32; }
+  .app-backdrop .blob-1 { background: #0d9488; }
+  .app-backdrop .blob-2 { background: #7c3aed; }
+  .app-backdrop .blob-3 { background: #0284c7; }
+  .app-backdrop .grid {
+    background-image:
+      linear-gradient(rgb(255 255 255 / 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(255 255 255 / 0.03) 1px, transparent 1px);
+  }
+}
+@keyframes blob-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(6vw, 4vh, 0) scale(1.08); }
+  100% { transform: translate3d(-4vw, 8vh, 0) scale(0.95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-backdrop .blob { animation: none; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
 }
