@@ -1,17 +1,9 @@
 import { Link } from 'react-router';
 import { JobTable } from '../components/JobTable';
-import { Alert, Button, Card, Empty, Loading, PageHeader, cn } from '../components/ui';
+import { Icon } from '../components/icons';
+import { Alert, Button, Card, Empty, Loading, PageHeader, StatTile } from '../components/ui';
 import { errorMessage } from '../lib/api';
 import { useDashboard } from '../lib/queries';
-
-function Stat({ label, value, tone }: { label: string; value: number; tone?: 'red' | 'amber' | 'blue' }) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className={cn('mt-1 text-2xl font-semibold tabular-nums', value > 0 && tone === 'red' && 'text-red-600', value > 0 && tone === 'amber' && 'text-amber-600', value > 0 && tone === 'blue' && 'text-sky-600')}>{value}</div>
-    </div>
-  );
-}
 
 export function DashboardPage() {
   const q = useDashboard();
@@ -21,7 +13,7 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle="Are my backups safe right now?" actions={<Link to="/jobs/new"><Button>New backup job</Button></Link>} />
+      <PageHeader title="Dashboard" subtitle="Are my backups safe right now?" actions={<Link to="/jobs/new" tabIndex={-1}><Button><Icon name="plus" />New backup job</Button></Link>} />
       <div className="space-y-3">
         {d.banners.map((b, i) => (
           <Alert key={i} kind={b.kind === 'CREDENTIAL_EXPIRING' || b.kind === 'DISK_LOW' ? 'warn' : 'error'}>
@@ -30,12 +22,12 @@ export function DashboardPage() {
         ))}
       </div>
       <div className="my-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Jobs" value={d.counts.jobs} />
-        <Stat label="Healthy" value={d.counts.healthy} />
-        <Stat label="Need attention" value={d.counts.needsAttention} tone="red" />
-        <Stat label="Failing" value={d.counts.failing} tone="red" />
-        <Stat label="Stale" value={d.counts.stale} tone="amber" />
-        <Stat label="Running" value={d.counts.running} tone="blue" />
+        <StatTile label="Jobs" value={d.counts.jobs} icon={<Icon name="jobs" className="h-4 w-4 opacity-60" />} />
+        <StatTile label="Healthy" value={d.counts.healthy} {...(d.counts.healthy > 0 ? { tone: 'green' as const } : {})} />
+        <StatTile label="Need attention" value={d.counts.needsAttention} {...(d.counts.needsAttention > 0 ? { tone: 'red' as const } : {})} />
+        <StatTile label="Failing" value={d.counts.failing} {...(d.counts.failing > 0 ? { tone: 'red' as const } : {})} />
+        <StatTile label="Stale" value={d.counts.stale} {...(d.counts.stale > 0 ? { tone: 'amber' as const } : {})} />
+        <StatTile label="Running" value={d.counts.running} {...(d.counts.running > 0 ? { tone: 'blue' as const } : {})} />
       </div>
       <Card title="Backup jobs">
         {d.jobs.length === 0 ? (

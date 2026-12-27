@@ -3,14 +3,15 @@ import { NavLink, Outlet } from 'react-router';
 import { api } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { keys, useAuthStatus, useDashboard } from '../lib/queries';
+import { Icon, type IconName } from './icons';
 import { cn } from './ui';
 
-const NAV = [
-  { to: '/', label: 'Dashboard', end: true },
-  { to: '/jobs', label: 'Jobs' },
-  { to: '/runs', label: 'Run history' },
-  { to: '/credentials', label: 'Credentials' },
-  { to: '/settings', label: 'Settings' },
+const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+  { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/jobs', label: 'Jobs', icon: 'jobs' },
+  { to: '/runs', label: 'Run history', icon: 'history' },
+  { to: '/credentials', label: 'Credentials', icon: 'key' },
+  { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
 export function Layout() {
@@ -31,36 +32,52 @@ export function Layout() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
-          <NavLink to="/" className="flex items-center gap-2 font-semibold">
-            <img src="/favicon.svg" alt="" className="h-6 w-6" /> GitVault
+      <a href="#main" className="glass-strong sr-only z-50 rounded-lg px-3 py-2 focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
+      <header className="sticky top-0 z-20 px-3 pt-3 sm:px-4">
+        <div className="glass mx-auto flex h-16 max-w-6xl items-center gap-4 rounded-2xl px-3 sm:px-4">
+          <NavLink to="/" className="flex shrink-0 items-center gap-2.5 font-semibold tracking-tight">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-violet-500 shadow-lg shadow-brand-600/30 ring-1 ring-white/40">
+              <Icon name="vault" className="h-5 w-5 text-white" />
+            </span>
+            <span className="hidden sm:inline">GitVault</span>
           </NavLink>
-          <nav className="flex flex-1 gap-1 overflow-x-auto">
+          <nav aria-label="Main" className="flex flex-1 gap-1 overflow-x-auto">
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
                 end={n.end ?? false}
-                className={({ isActive }) => cn('whitespace-nowrap rounded-md px-3 py-1.5 text-sm', isActive ? 'bg-slate-100 font-medium dark:bg-slate-800' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white')}
+                title={n.label}
+                className={({ isActive }) => cn(
+                  'flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 text-sm transition duration-200',
+                  isActive
+                    ? 'bg-white/80 font-medium text-slate-900 shadow-sm ring-1 ring-white/80 dark:bg-white/15 dark:text-white dark:ring-white/10'
+                    : 'text-slate-600 hover:bg-white/50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white',
+                )}
               >
-                {n.label}
+                <Icon name={n.icon} />
+                <span className="hidden md:inline">{n.label}</span>
               </NavLink>
             ))}
           </nav>
-          <div className="flex items-center gap-3 text-sm">
+          <div className="flex shrink-0 items-center gap-2 text-sm">
             {worker && (
-              <span className="hidden items-center gap-1.5 text-xs text-slate-500 sm:flex" title={worker.lastBeatAt ? `Last heartbeat ${relativeTime(worker.lastBeatAt)}` : 'No heartbeat yet'}>
-                <span className={cn('h-2 w-2 rounded-full', worker.healthy ? 'bg-emerald-500' : 'bg-red-500')} />
+              <span className="glass-subtle hidden items-center gap-2 rounded-full px-3 py-1.5 text-xs text-slate-700 lg:flex dark:text-slate-300" title={worker.lastBeatAt ? `Last heartbeat ${relativeTime(worker.lastBeatAt)}` : 'No heartbeat yet'}>
+                <span className="relative flex h-2 w-2">
+                  {worker.healthy && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" />}
+                  <span className={cn('relative inline-flex h-2 w-2 rounded-full', worker.healthy ? 'bg-emerald-500' : 'bg-red-500')} />
+                </span>
                 Worker {worker.healthy ? 'online' : 'offline'}
               </span>
             )}
-            <span className="hidden text-slate-500 md:inline">{auth.data?.username}</span>
-            <button type="button" onClick={() => logout.mutate()} className="rounded-md px-2 py-1 text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Log out</button>
+            <span className="hidden text-slate-600 xl:inline dark:text-slate-400">{auth.data?.username}</span>
+            <button type="button" onClick={() => logout.mutate()} className="flex h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-slate-700 transition hover:bg-white/60 dark:text-slate-300 dark:hover:bg-white/10">
+              <Icon name="logout" /><span className="hidden sm:inline">Log out</span>
+            </button>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">
+      <main id="main" className="mx-auto max-w-6xl px-4 py-8">
         <Outlet />
       </main>
     </div>

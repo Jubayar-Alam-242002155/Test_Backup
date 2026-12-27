@@ -4,20 +4,30 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router';
 import { loginRequest, setupRequest, type LoginRequest, type SetupRequest } from '@gitvault/contracts';
-import { Alert, Button, Card, Field, Input } from '../components/ui';
+import { Icon } from '../components/icons';
+import { Alert, Button, Field, Input } from '../components/ui';
 import { api, ApiError, applyFieldErrors, errorMessage } from '../lib/api';
 import { keys } from '../lib/queries';
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          <img src="/favicon.svg" alt="" className="mx-auto h-10 w-10" />
-          <h1 className="mt-3 text-xl font-semibold">{title}</h1>
-          <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md">
+        <div className="glass-strong relative overflow-hidden rounded-3xl px-6 py-8 sm:px-8">
+          {/* light reflection across the top of the glass */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-white/50 to-transparent dark:from-white/5" aria-hidden />
+          <div className="relative mb-7 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-violet-500 shadow-xl shadow-brand-600/30 ring-1 ring-white/50">
+              <Icon name="vault" className="h-7 w-7 text-white" />
+            </span>
+            <h1 className="mt-4 text-2xl font-semibold tracking-tight">{title}</h1>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">{subtitle}</p>
+          </div>
+          <div className="relative">{children}</div>
         </div>
-        <Card>{children}</Card>
+        <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+          <Icon name="shield" className="h-3.5 w-3.5" /> Self-hosted. Your tokens stay encrypted on this computer.
+        </p>
       </div>
     </div>
   );
