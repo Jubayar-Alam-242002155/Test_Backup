@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { JobDetail, LocalInspectResponse, RestoreResponse, Schedule } from '@gitvault/contracts';
+import { DeleteJobModal } from '../components/DeleteJobModal';
+import { Icon } from '../components/icons';
 import { emptyLocalSource, localBranches } from '../components/local-pickers';
 import { useRunNow } from '../components/JobTable';
 import { BranchPicker, CredentialSelect, ScheduleEditor, type MappingRow } from '../components/pickers';
 import { RunTable } from '../components/RunTable';
 import { HealthBadge } from '../components/status';
-import { Alert, Badge, Button, Card, CodeBlock, Empty, Field, Input, Loading, Modal, PageHeader, Table, Td, Textarea } from '../components/ui';
+import { Alert, Badge, Button, Card, CodeBlock, Empty, Field, Input, Loading, Modal, PageHeader, Table, Td, Textarea, cn } from '../components/ui';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { dateTime, describeSchedule, relativeTime, shortSha, WARNING_TEXT } from '../lib/format';
 import { keys, useJob, useRuns } from '../lib/queries';
@@ -48,7 +50,7 @@ function EditModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={save.isPending} disabled={mappings.length === 0} onClick={() => { setError(null); save.mutate(); }}>Save changes</Button></>}>
       <div className="space-y-5">
         {error && <Alert kind="error">{error}</Alert>}
-        <p className="text-sm text-slate-500">Source and destination repositories can't change. Create a new job for a different repository.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-400">Source and destination repositories can't change. Create a new job for a different repository.</p>
         <Field label="Name" htmlFor="ename"><Input id="ename" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Schedule"><ScheduleEditor value={schedule} onChange={setSchedule} /></Field>
         {(srcCred !== null || dstCred !== null) && (
@@ -89,7 +91,7 @@ function RestoreCard({ jobId }: { jobId: number }) {
       <p className="text-slate-600 dark:text-slate-400">The backup is a normal Git repository. Get your code back with plain Git:</p>
       {r.branches.map((b) => (
         <div key={b.destination} className="space-y-1">
-          <p className="font-medium"><code>{b.destination}</code> <span className="font-normal text-slate-500">· {b.lastBackedUpSha ? `${shortSha(b.lastBackedUpSha)} backed up ${relativeTime(b.lastBackedUpAt)}` : 'not backed up yet'}</span></p>
+          <p className="font-medium"><code>{b.destination}</code> <span className="font-normal text-slate-600 dark:text-slate-400">· {b.lastBackedUpSha ? `${shortSha(b.lastBackedUpSha)} backed up ${relativeTime(b.lastBackedUpAt)}` : 'not backed up yet'}</span></p>
           <CodeBlock code={b.commands.join('\n')} />
         </div>
       ))}
@@ -105,7 +107,10 @@ export function JobDetailPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const runNow = useRunNow();
-  const [editing, setEditing] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const editing = params.get('edit') === '1';
+  const setEditing = (on: boolean) => setParams(on ? { edit: '1' } : {}, { replace: true });
+  const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState<'runs' | 'restore'>('runs');
   const [actionError, setActionError] = useState<string | null>(null);
   const toggle = useMutation({
@@ -114,7 +119,7 @@ export function JobDetailPage() {
     onError: (e) => setActionError(errorMessage(e)),
   });
   const archive = useMutation({
-    mutationFn: () => api.delete(`/jobs/${id}`),
+    mutationFn: () => api.post(`/jobs/${id}/archive`),
     onSuccess: () => { void qc.invalidateQueries(); navigate('/jobs'); },
     onError: (e) => setActionError(errorMessage(e)),
   });
@@ -132,15 +137,20 @@ export function JobDetailPage() {
       <PageHeader
         title={<span className="flex flex-wrap items-center gap-3">{j.name} <HealthBadge health={j.health} />{j.archived && <Badge>Archived</Badge>}</span>}
         subtitle={<span className="font-mono">{j.source.fullName} → {j.destination.fullName}</span>}
-        actions={!j.archived && (
+        actions={
           <>
-            <Button loading={runNow.isPending} disabled={active} onClick={() => runNow.mutate(id)}>{active ? 'Running…' : 'Run now'}</Button>
-            <Button variant="secondary" onClick={() => setEditing(true)}>Edit</Button>
-            <Button variant="secondary" loading={toggle.isPending} onClick={() => { setActionError(null); toggle.mutate(!j.enabled); }}>{j.enabled ? 'Disable' : 'Enable'}</Button>
-            <Button variant="ghost" className="text-red-600" loading={archive.isPending}
-              onClick={() => confirm('Archive this job? Scheduled backups stop. The backup repository on GitHub is NOT touched.') && archive.mutate()}>Archive</Button>
+            {!j.archived && (
+              <>
+                <Button loading={runNow.isPending} disabled={active || !j.enabled} onClick={() => runNow.mutate(id)}><Icon name="play" className="h-3.5 w-3.5" />{active ? 'Running…' : 'Run now'}</Button>
+                <Button variant="secondary" onClick={() => setEditing(true)}><Icon name="edit" />Edit</Button>
+                <Button variant="secondary" loading={toggle.isPending} onClick={() => { setActionError(null); toggle.mutate(!j.enabled); }}><Icon name={j.enabled ? 'pause' : 'play'} className="h-3.5 w-3.5" />{j.enabled ? 'Disable' : 'Enable'}</Button>
+                <Button variant="ghost" loading={archive.isPending} title="Hide the job and stop its schedule, keeping its history"
+                  onClick={() => confirm('Archive this job? Scheduled backups stop and it is hidden from the list; its history is kept. The backup repository is NOT touched.') && archive.mutate()}><Icon name="archive" />Archive</Button>
+              </>
+            )}
+            <Button variant="danger" onClick={() => setDeleting(true)}><Icon name="trash" />Delete</Button>
           </>
-        )}
+        }
       />
       <div className="space-y-4">
         {actionError && <Alert kind="error">{actionError}</Alert>}
@@ -160,7 +170,7 @@ export function JobDetailPage() {
                   <Td className="font-mono">{m.source}</Td>
                   <Td className="font-mono">{m.destination}</Td>
                   <Td><Badge tone={MAPPING_STATUS[m.status].tone}>{MAPPING_STATUS[m.status].label}</Badge></Td>
-                  <Td className="whitespace-nowrap">{m.lastBackedUpSha ? <><code>{shortSha(m.lastBackedUpSha)}</code> <span className="text-slate-500">{relativeTime(m.lastBackedUpAt)}</span></> : '—'}</Td>
+                  <Td className="whitespace-nowrap">{m.lastBackedUpSha ? <><code>{shortSha(m.lastBackedUpSha)}</code> <span className="text-slate-600 dark:text-slate-400">{relativeTime(m.lastBackedUpAt)}</span></> : '—'}</Td>
                 </tr>
               ))}
             </Table>
@@ -180,7 +190,7 @@ export function JobDetailPage() {
                 ...(j.authorizationNote ? [['Note', j.authorizationNote]] : []),
                 ['Created', dateTime(j.createdAt)],
               ].map(([k, v]) => (
-                <div key={k} className="grid grid-cols-[8rem_1fr] gap-2"><dt className="text-slate-500">{k}</dt><dd className="break-words">{v}</dd></div>
+                <div key={k} className="grid grid-cols-[8rem_1fr] gap-2"><dt className="text-slate-600 dark:text-slate-400">{k}</dt><dd className="break-words">{v}</dd></div>
               ))}
             </dl>
           </Card>
@@ -190,13 +200,13 @@ export function JobDetailPage() {
           title={
             <span className="flex gap-1">
               {(['runs', 'restore'] as const).map((t) => (
-                <button key={t} type="button" onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm ${tab === t ? 'bg-slate-100 font-semibold dark:bg-slate-800' : 'font-normal text-slate-500'}`}>
+                <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={cn('h-9 cursor-pointer rounded-xl px-3 text-sm transition', tab === t ? 'bg-white/80 font-semibold shadow-sm dark:bg-white/15' : 'font-normal text-slate-600 hover:bg-white/50 dark:text-slate-400 dark:hover:bg-white/10')}>
                   {t === 'runs' ? 'Recent runs' : 'Restore'}
                 </button>
               ))}
             </span>
           }
-          actions={tab === 'runs' && <Link to={`/runs`} className="text-sm text-brand-700 hover:underline">All runs</Link>}
+          actions={tab === 'runs' && <Link to={`/runs`} className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-300">All runs</Link>}
         >
           {tab === 'runs' ? (
             runs.isPending ? <Loading /> : runs.isError ? <Alert kind="error">{errorMessage(runs.error)}</Alert>
@@ -204,7 +214,8 @@ export function JobDetailPage() {
           ) : <RestoreCard jobId={id} />}
         </Card>
       </div>
-      {editing && <EditModal job={j} onClose={() => setEditing(false)} />}
+      {editing && !j.archived && <EditModal job={j} onClose={() => setEditing(false)} />}
+      {deleting && <DeleteJobModal job={j} onClose={() => setDeleting(false)} onDeleted={() => navigate('/jobs', { replace: true })} />}
     </>
   );
 }
