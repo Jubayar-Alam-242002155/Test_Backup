@@ -1,3 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { z } from 'zod';
 
 const intFromEnv = (def: number, min: number, max: number) =>
@@ -5,11 +9,20 @@ const intFromEnv = (def: number, min: number, max: number) =>
 
 const schema = z.object({
   GITVAULT_PORT: intFromEnv(8080, 1, 65535),
-  GITVAULT_BIND_HOST: z.string().default('0.0.0.0'),
-  GITVAULT_ALLOWED_HOSTS: z.string().default('localhost:8080,127.0.0.1:8080'),
-  GITVAULT_DB_PATH: z.string().default('/data/db/gitvault.sqlite'),
-  GITVAULT_MIRRORS_DIR: z.string().default('/data/mirrors'),
-  GITVAULT_MASTER_KEY_FILE: z.string().default('/run/secrets/master_key'),
+  // Defaults suit a normal install on a PC (paths relative to the folder GitVault is started from).
+  // The Docker image sets its own values (see Dockerfile).
+  GITVAULT_BIND_HOST: z.string().default('127.0.0.1'),
+  /** Default: localhost:<port>,127.0.0.1:<port>. */
+  GITVAULT_ALLOWED_HOSTS: z.string().optional(),
+  // Database: Laravel-style names. Only MySQL (8.0.16+) / MariaDB are supported.
+  DB_CONNECTION: z.enum(['mysql', 'mariadb'], { message: 'Only "mysql" is supported (MariaDB also works as "mariadb").' }).default('mysql'),
+  DB_HOST: z.string().min(1).default('127.0.0.1'),
+  DB_PORT: intFromEnv(3306, 1, 65535),
+  DB_DATABASE: z.string().regex(/^[A-Za-z0-9_$]{1,64}$/, 'Letters, digits, _ and $ only.').default('gitvault'),
+  DB_USERNAME: z.string().min(1).default('root'),
+  DB_PASSWORD: z.string().default(''),
+  GITVAULT_MIRRORS_DIR: z.string().default('./data/mirrors'),
+  GITVAULT_MASTER_KEY_FILE: z.string().default('./data/master_key'),
   GITVAULT_MIGRATIONS_DIR: z.string().optional(),
   GITVAULT_ASKPASS_PATH: z.string().optional(),
   GITVAULT_WEB_DIST: z.string().optional(),
@@ -31,7 +44,7 @@ export interface AppConfig {
   port: number;
   bindHost: string;
   allowedHosts: string[];
-  dbPath: string;
+  db: { connection: 'mysql' | 'mariadb'; host: string; port: number; database: string; user: string; password: string };
   mirrorsDir: string;
   masterKeyFile: string;
   migrationsDir: string | undefined;
@@ -57,25 +70,53 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(`Invalid GitVault configuration:\n${problems}`);
   }
   const e = parsed.data;
+  const allowedHosts = e.GITVAULT_ALLOWED_HOSTS ?? `localhost:${e.GITVAULT_PORT},127.0.0.1:${e.GITVAULT_PORT}`;
+  const path = (p: string) => resolvePath(p);
+  const optionalPath = (p: string | undefined) => (p ? resolvePath(p) : undefined);
   return {
     port: e.GITVAULT_PORT,
     bindHost: e.GITVAULT_BIND_HOST,
-    allowedHosts: e.GITVAULT_ALLOWED_HOSTS.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
-    dbPath: e.GITVAULT_DB_PATH,
-    mirrorsDir: e.GITVAULT_MIRRORS_DIR,
-    masterKeyFile: e.GITVAULT_MASTER_KEY_FILE,
-    migrationsDir: e.GITVAULT_MIGRATIONS_DIR,
-    askpassPath: e.GITVAULT_ASKPASS_PATH,
-    webDist: e.GITVAULT_WEB_DIST,
+    allowedHosts: allowedHosts.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
+    db: { connection: e.DB_CONNECTION, host: e.DB_HOST, port: e.DB_PORT, database: e.DB_DATABASE, user: e.DB_USERNAME, password: e.DB_PASSWORD },
+    mirrorsDir: path(e.GITVAULT_MIRRORS_DIR),
+    masterKeyFile: path(e.GITVAULT_MASTER_KEY_FILE),
+    migrationsDir: optionalPath(e.GITVAULT_MIGRATIONS_DIR),
+    askpassPath: optionalPath(e.GITVAULT_ASKPASS_PATH),
+    webDist: optionalPath(e.GITVAULT_WEB_DIST),
     workerConcurrency: e.GITVAULT_WORKER_CONCURRENCY,
     minFreeDiskBytes: e.GITVAULT_MIN_FREE_DISK_MB * 1024 * 1024,
     sessionIdleMs: e.GITVAULT_SESSION_IDLE_HOURS * 3_600_000,
     runRetentionDays: e.GITVAULT_RUN_RETENTION_DAYS,
     stepRetentionDays: e.GITVAULT_STEP_RETENTION_DAYS,
     logLevel: e.GITVAULT_LOG_LEVEL,
-    localRoots: e.GITVAULT_LOCAL_ROOTS?.split(',').map((r) => r.trim()).filter(Boolean),
+    localRoots: e.GITVAULT_LOCAL_ROOTS?.split(',').map((r) => r.trim()).filter(Boolean).map(path),
     gitAllowedProtocols: e.GITVAULT_GIT_ALLOWED_PROTOCOLS,
     githubApiUrl: e.GITVAULT_GITHUB_API_URL.replace(/\/$/, ''),
     githubWebUrl: e.GITVAULT_GITHUB_WEB_URL.replace(/\/$/, ''),
   };
+}
+
+/** "~/x" → home folder; relative paths → relative to the folder GitVault was started from. */
+export function resolvePath(p: string, cwd = process.cwd()): string {
+  const expanded = p === '~' ? homedir() : p.startsWith('~/') ? resolve(homedir(), p.slice(2)) : p;
+  return isAbsolute(expanded) ? resolve(expanded) : resolve(cwd, expanded);
+}
+
+/**
+ * Reads settings from a .env file (default: ./.env, or the file named by GITVAULT_ENV_FILE) into `env`.
+ * Variables that are already set win, so the real environment and Docker always override the file.
+ * A missing file is fine (Docker doesn't use one). Returns the file read, or null.
+ */
+export function loadEnvFile(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string | null {
+  const named = env.GITVAULT_ENV_FILE;
+  const file = resolvePath(named ?? '.env', cwd);
+  if (!existsSync(file)) {
+    if (named) throw new Error(`GITVAULT_ENV_FILE points to ${file}, which does not exist.`);
+    return null;
+  }
+  const values = parseEnv(readFileSync(file, 'utf8'));
+  for (const [key, value] of Object.entries(values)) {
+    if (env[key] === undefined) env[key] = value;
+  }
+  return file;
 }
