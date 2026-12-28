@@ -158,6 +158,7 @@ function AnimatedOutlet() {
     <AnimatePresence mode="wait" initial={false} onExitComplete={() => window.scrollTo(0, 0)}>
       <m.div
         key={location.pathname}
+        className="stagger"
         initial={{ opacity: 0, y: 10, scale: 0.995 }}
         animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.26, ease: [0.22, 0.8, 0.24, 1] } }}
         exit={{ opacity: 0, y: -6, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}

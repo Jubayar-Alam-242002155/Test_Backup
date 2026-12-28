@@ -281,6 +281,31 @@
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* Entrance: sections rise in one after another when a page opens or reloads. --stagger is the
+   position (set by .stagger on a parent, or inline); later items wait a little longer. */
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
+.animate-rise-in {
+  animation: rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--stagger, 0), 12) * 45ms);
+}
+.stagger > :nth-child(2) { --stagger: 1; }
+.stagger > :nth-child(3) { --stagger: 2; }
+.stagger > :nth-child(4) { --stagger: 3; }
+.stagger > :nth-child(5) { --stagger: 4; }
+.stagger > :nth-child(6) { --stagger: 5; }
+.stagger > :nth-child(7) { --stagger: 6; }
+.stagger > :nth-child(8) { --stagger: 7; }
+.stagger > :nth-child(n + 9) { --stagger: 8; }
+.stagger > .space-y-5 > :nth-child(1) { --stagger: 1; }
+.stagger > .space-y-5 > :nth-child(2) { --stagger: 2; }
+.stagger > .space-y-5 > :nth-child(3) { --stagger: 3; }
+.stagger > .space-y-5 > :nth-child(4) { --stagger: 4; }
+.stagger > .space-y-5 > :nth-child(5) { --stagger: 5; }
+.stagger > .space-y-5 > :nth-child(6) { --stagger: 6; }
+.stagger > .space-y-5 > :nth-child(7) { --stagger: 7; }
+.stagger > .space-y-5 > :nth-child(8) { --stagger: 8; }
+.stagger > .space-y-5 > :nth-child(n + 9) { --stagger: 9; }
+
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
 
 .animate-modal-in { animation: modal-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }

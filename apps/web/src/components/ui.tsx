@@ -183,7 +183,7 @@ export function Card({ title, description, actions, children, className, flush, 
   title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; flush?: boolean; footer?: ReactNode; id?: string;
 }) {
   return (
-    <section id={id} className={cn('glass min-w-0 rounded-card', className)}>
+    <section id={id} className={cn('glass animate-rise-in min-w-0 rounded-card', className)}>
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3.5 sm:px-5">
           <div className="min-w-0">
@@ -489,7 +489,7 @@ export function CodeBlock({ code }: { code: string }) {
 
 export function PageHeader({ title, description, actions, back, meta }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; back?: { to: string; label: string }; meta?: ReactNode }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+    <div className="animate-rise-in mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="min-w-0 flex-1">
         {back && <Link to={back.to} className="mb-2 inline-flex items-center gap-1 rounded text-[13px] text-muted transition-colors hover:text-fg"><Icon name="chevronLeft" className="h-3.5 w-3.5" />{back.label}</Link>}
         <h1 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[26px] font-bold leading-[1.15] tracking-[-0.028em] text-fg sm:text-[28px]">{title}</h1>
