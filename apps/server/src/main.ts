@@ -56,5 +56,10 @@ async function main(): Promise<void> {
 
 main().catch((e: unknown) => {
   console.error(e instanceof Error ? e.message : e);
+  // Wrapped errors keep the real reason (e.g. the database server's message) in `cause`.
+  for (let cur = (e as { cause?: unknown })?.cause, i = 0; cur && i < 4; cur = (cur as { cause?: unknown }).cause, i++) {
+    const reason = (cur as { sqlMessage?: string; message?: string }).sqlMessage ?? (cur as Error).message;
+    if (reason && !(e as Error).message?.includes(reason)) console.error(`  caused by: ${reason}`);
+  }
   process.exit(1);
 });
