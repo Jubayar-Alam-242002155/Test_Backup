@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, like, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, like, lt, or, sql } from 'drizzle-orm';
 import type { RunState, RunTrigger } from '../../../domain/run-state';
 import { affectedRows, insertId, isUniqueViolation, parseDbDate, type Db } from '../connection';
 import { jobs, runBranchResults, runSteps, runs } from '../schema';
@@ -25,6 +25,9 @@ export interface FinishInput {
   errorMessage: string | null;
   branches: BranchResultInsert[];
 }
+
+export interface RunTotals { runs: number; succeeded: number; problems: number; queued: number; running: number; commitsAdded: number }
+export interface ActivityRow { jobId: number; state: RunState; startedAt: Date | null; finishedAt: Date; commitsAdded: number | null }
 
 export interface BranchStatus { lastSha: string | null; lastAt: Date | null; lastAction: string | null; lfs: boolean; submodules: boolean }
 
@@ -56,6 +59,29 @@ export class RunStore {
   async activeRunForJob(jobId: number): Promise<RunRow | undefined> {
     const [row] = await this.db.q.select().from(runs).where(and(eq(runs.jobId, jobId), inArray(runs.state, ['queued', 'running']))).limit(1);
     return row;
+  }
+
+  /** Counts over every run still in history (runs older than the retention period are gone). */
+  async totals(jobId?: number): Promise<RunTotals> {
+    const n = (expr: ReturnType<typeof sql>) => sql<number>`coalesce(${expr}, 0)`.mapWith(Number);
+    const [row] = await this.db.q.select({
+      runs: n(sql`count(*)`),
+      succeeded: n(sql`sum(${runs.state} in ('succeeded', 'succeeded_with_warnings'))`),
+      problems: n(sql`sum(${runs.state} in ('needs_attention', 'failed'))`),
+      queued: n(sql`sum(${runs.state} = 'queued')`),
+      running: n(sql`sum(${runs.state} = 'running')`),
+      commitsAdded: n(sql`sum(${runs.commitsAdded})`),
+    }).from(runs).where(jobId === undefined ? undefined : eq(runs.jobId, jobId));
+    return row ?? { runs: 0, succeeded: 0, problems: 0, queued: 0, running: 0, commitsAdded: 0 };
+  }
+
+  /** Finished runs since `since`, newest first (charts). Capped so a busy history can't bloat the response. */
+  async finishedSince(since: Date, jobId?: number, limit = 3000): Promise<ActivityRow[]> {
+    const rows = await this.db.q.select({ jobId: runs.jobId, state: runs.state, startedAt: runs.startedAt, finishedAt: runs.finishedAt, commitsAdded: runs.commitsAdded })
+      .from(runs)
+      .where(jobId === undefined ? gte(runs.finishedAt, since) : and(gte(runs.finishedAt, since), eq(runs.jobId, jobId)))
+      .orderBy(desc(runs.finishedAt)).limit(limit);
+    return rows.filter((r): r is ActivityRow => r.finishedAt !== null);
   }
 
   async anyActive(): Promise<boolean> {
