@@ -13,6 +13,17 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   return '—';
 }
 
+/** Time until a future moment, compact: "in 2h 13m", "in 4m", "due now". */
+export function countdown(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return '—';
+  const mins = Math.round((new Date(iso).getTime() - now) / 60_000);
+  if (mins <= 0) return 'due now';
+  if (mins < 60) return `in ${mins}m`;
+  const h = Math.floor(mins / 60);
+  if (h < 48) return `in ${h}h${mins % 60 ? ` ${mins % 60}m` : ''}`;
+  return `in ${Math.round(h / 24)} days`;
+}
+
 export function dateTime(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 }
