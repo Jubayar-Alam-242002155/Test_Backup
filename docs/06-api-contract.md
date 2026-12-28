@@ -156,6 +156,13 @@ export const TokenType = z.enum(['fine-grained', 'classic', 'unknown']);
 
 ## 4. Endpoint overview
 
+**Job and run ids in paths** (`/api/jobs/:id/...`, `/api/runs/:id/...`) accept either the numeric id or the
+encrypted `ref` that every job and run carries (`ref`, `jobRef`, `lastRun.ref`, `previousRunRef`,
+`nextAttemptRunRef`). The web UI only ever puts refs in its addresses (`/jobs/<ref>`, `/runs/<ref>`). A ref is
+one AES-256 block (magic, kind, id, zero padding) under a key derived from the master key with HKDF
+(`gitvault/url-ids/v1`), base64url-encoded to 22 characters. It is stable per install, and an invalid,
+edited or wrong-kind ref is a 404, like an unknown id.
+
 | Method | Path | Auth | Purpose | Success |
 |---|---|---|---|---|
 | GET | `/api/health` | — | Liveness + worker heartbeat | 200 |
@@ -183,6 +190,7 @@ export const TokenType = z.enum(['fine-grained', 'classic', 'unknown']);
 | POST | `/api/jobs/:id/archive` | ✔ | Archive (hide, keep history) | 200 |
 | DELETE | `/api/jobs/:id` | ✔ | Delete permanently (job, mappings, run history) | 204 |
 | POST | `/api/jobs/:id/runs` | ✔ | Run now | 202 / 200 |
+| GET | `/api/jobs/:id/stats` | ✔ | Run totals + last 30 days of finished runs (charts) | 200 |
 | GET | `/api/jobs/:id/restore` | ✔ | Restore commands | 200 |
 | GET | `/api/runs` | ✔ | List runs (filters, cursor) | 200 |
 | GET | `/api/runs/:id` | ✔ | Run detail + branch results | 200 |
@@ -458,6 +466,7 @@ export const jobSummary = z.object({
   source: z.object({ fullName: z.string(), visibility: Visibility }),
   destination: z.object({ fullName: z.string(), visibility: Visibility, ownership: Ownership }),
   branchCount: z.number().int(),
+  branches: z.array(z.string()),       // source branch names, in mapping order (added 2026-12-27)
   schedule,
   nextRunAt: IsoDate.nullable(),                 // null when disabled
   lastSuccessAt: IsoDate.nullable(),
@@ -656,8 +665,22 @@ export const dashboard = z.object({
     link: z.string().nullable(),                // in-app route, e.g. "/credentials"
   })),
   anyRunActive: z.boolean(),                    // tells the UI which polling speed to use
+  stats: runStats.extend({ archivedJobs: z.number().int() }),   // last 14 days, all jobs
+});
+
+/** Also returned by GET /api/jobs/:id/stats (one job, last 30 days; 404 for an unknown job). */
+export const runStats = z.object({
+  days: z.number().int(),
+  totals: z.object({                            // every run still in history (see run retention)
+    runs, succeeded, problems /* failed + needs_attention */, queued, running, commitsAdded,
+  }),
+  recent: z.array(z.object({                    // finished runs, newest first, at most 3000
+    jobId: Id, state: RunState, finishedAt: IsoDate, commitsAdded: z.number().int().nullable(), durationMs: z.number().int().nullable(),
+  })),
 });
 ```
+
+The browser groups `recent` into local calendar days, so the charts follow the owner's time zone without the server knowing it.
 
 ---
 
