@@ -32,7 +32,7 @@ head -c 32 /dev/urandom | base64 > secrets/master_key   # Windows: use Git Bash 
 chmod 600 secrets/master_key
 echo "DB_PASSWORD=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')" > .env.docker
 docker compose --env-file .env.docker up -d --build
-docker compose ps        # web should become "healthy" within ~20 s
+docker compose --env-file .env.docker ps        # web should become "healthy" within ~20 s
 ```
 
 Open **http://127.0.0.1:8080** and create the owner account. Then:
@@ -53,14 +53,14 @@ Open **http://127.0.0.1:8080** and create the owner account. Then:
 - The **dashboard** answers "are my backups safe?" A red banner appears when the worker is down, a token expired or is expiring, or a job needs attention.
 - **Needs attention** means a branch couldn't be fast-forwarded (force-push, deleted branch, or someone changed the backup). GitVault has left the backup untouched. Open the run to see what happened and what to do.
 - Your backups are normal GitHub repos: **Job → Restore** shows the exact `git clone` commands.
-- Logs: `docker compose logs -f worker` (JSON lines; tokens are redacted).
+- Logs: `docker compose --env-file .env.docker logs -f worker` (JSON lines; tokens are redacted).
 
 Missed schedules (PC off or asleep) are caught up **once** when GitVault starts again, not once per missed slot.
 
 ## 4. Updating
 
 ```bash
-docker compose down              # waits up to 60 s for running backups
+docker compose --env-file .env.docker down              # waits up to 60 s for running backups
 git pull                         # or copy the new source
 docker compose --env-file .env.docker up -d --build
 ```
@@ -115,6 +115,7 @@ npm run build
 npm start            # web + worker in one terminal; Ctrl+C stops both
 ```
 
+- To start GitVault with the PC (Linux, macOS, Windows through WSL2), see step 7 of *Getting started* in the [README](../README.md#step-7-start-gitvault-when-the-pc-turns-on).
 - Settings are in `.env` (every variable is explained in `.env.example`). Real environment variables override it, and `GITVAULT_ENV_FILE` selects another file.
 - Relative paths are relative to the GitVault folder; `~/` is the home folder.
 - `GITVAULT_ALLOWED_HOSTS` defaults to `localhost:<port>,127.0.0.1:<port>`, so changing `GITVAULT_PORT` is enough.
@@ -133,7 +134,7 @@ Schema change: edit `packages/core/src/adapters/db/schema.ts`, then `npm run db:
 | Symptom | Cause / fix |
 |---|---|
 | Browser shows `{"error":{"code":"BAD_HOST"…}}` | The address you typed isn't in `GITVAULT_ALLOWED_HOSTS` |
-| Dashboard: "worker is offline" | `docker compose ps` / `logs worker`. The worker waits for web's migrations at startup |
+| Dashboard: "worker is offline" | `docker compose --env-file .env.docker ps` / `logs worker`. The worker waits for web's migrations at startup |
 | Credential add → "organization approval required" | An org owner must approve the fine-grained token (GitHub → org settings → Personal access tokens) |
 | Repo of another user not listed for a fine-grained token | Fine-grained tokens may not cover collaborator repos; use a classic token with `repo` scope |
 | Run *Failed: not enough disk space* | Free space, or lower `GITVAULT_MIN_FREE_DISK_MB` |
