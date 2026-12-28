@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { createJobRequest, gitCheckRequest, IdParam, localInspectRequest, jobsQuery, updateJobRequest, validateJobRequest } from '@gitvault/contracts';
+import { createJobRequest, gitCheckRequest, localInspectRequest, jobsQuery, updateJobRequest, validateJobRequest } from '@gitvault/contracts';
 import type { Container } from '@gitvault/core';
-import { clientIp, parse, toDate } from '../http';
+import { clientIp, idParam, parse, toDate } from '../http';
 
 export function jobRoutes(c: Container): Router {
   const r = Router();
@@ -46,24 +46,24 @@ export function jobRoutes(c: Container): Router {
   });
 
   r.get('/jobs/:id', async (req, res) => {
-    res.json(await c.queries.jobDetail(parse(IdParam, req.params.id)));
+    res.json(await c.queries.jobDetail(idParam(c.ids, 'job', req.params.id)));
   });
 
   r.patch('/jobs/:id', async (req, res) => {
-    const id = parse(IdParam, req.params.id);
+    const id = idParam(c.ids, 'job', req.params.id);
     const body = parse(updateJobRequest, req.body);
     await c.jobs.update(id, { ...body, expectedUpdatedAt: toDate(body.expectedUpdatedAt) }, clientIp(req));
     res.json(await c.queries.jobDetail(id));
   });
 
   r.post('/jobs/:id/enable', async (req, res) => {
-    const id = parse(IdParam, req.params.id);
+    const id = idParam(c.ids, 'job', req.params.id);
     await c.jobs.enable(id, clientIp(req));
     res.json(await c.queries.jobDetail(id));
   });
 
   r.post('/jobs/:id/disable', async (req, res) => {
-    const id = parse(IdParam, req.params.id);
+    const id = idParam(c.ids, 'job', req.params.id);
     await c.jobs.disable(id, clientIp(req));
     res.json(await c.queries.jobDetail(id));
   });
@@ -71,29 +71,29 @@ export function jobRoutes(c: Container): Router {
   // Permanent delete: the job, its branch mappings and its run history. The backup repository
   // itself is never touched (destination refs are never deleted).
   r.delete('/jobs/:id', async (req, res) => {
-    await c.jobs.delete(parse(IdParam, req.params.id), clientIp(req));
+    await c.jobs.delete(idParam(c.ids, 'job', req.params.id), clientIp(req));
     res.status(204).end();
   });
 
   r.post('/jobs/:id/archive', async (req, res) => {
-    const id = parse(IdParam, req.params.id);
+    const id = idParam(c.ids, 'job', req.params.id);
     await c.jobs.archive(id, clientIp(req));
     res.json(await c.queries.jobDetail(id));
   });
 
   r.post('/jobs/:id/runs', async (req, res) => {
-    const id = parse(IdParam, req.params.id);
+    const id = idParam(c.ids, 'job', req.params.id);
     const { run, created } = await c.jobs.requestRun(id);
     const summary = (await c.queries.listRuns({ jobId: id, limit: 1 })).items.find((x) => x.id === run.id) ?? await c.queries.runDetail(run.id);
     res.status(created ? 202 : 200).json({ run: summary, created });
   });
 
   r.get('/jobs/:id/stats', async (req, res) => {
-    res.json(await c.queries.stats(parse(IdParam, req.params.id), 30));
+    res.json(await c.queries.stats(idParam(c.ids, 'job', req.params.id), 30));
   });
 
   r.get('/jobs/:id/restore', async (req, res) => {
-    res.json(await c.queries.restore(parse(IdParam, req.params.id)));
+    res.json(await c.queries.restore(idParam(c.ids, 'job', req.params.id)));
   });
 
   return r;

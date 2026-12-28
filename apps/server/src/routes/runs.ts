@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { IdParam, runsQuery, stepsQuery } from '@gitvault/contracts';
+import { runsQuery, stepsQuery } from '@gitvault/contracts';
 import { GitVaultError, type Container } from '@gitvault/core';
-import { parse } from '../http';
+import { idParam, parse } from '../http';
 
 export function runRoutes(c: Container): Router {
   const r = Router();
@@ -18,16 +18,16 @@ export function runRoutes(c: Container): Router {
   });
 
   r.get('/runs/:id', async (req, res) => {
-    res.json(await c.queries.runDetail(parse(IdParam, req.params.id)));
+    res.json(await c.queries.runDetail(idParam(c.ids, 'run', req.params.id)));
   });
 
   r.get('/runs/:id/steps', async (req, res) => {
     const { afterSeq } = parse(stepsQuery, req.query);
-    res.json(await c.queries.runSteps(parse(IdParam, req.params.id), afterSeq));
+    res.json(await c.queries.runSteps(idParam(c.ids, 'run', req.params.id), afterSeq));
   });
 
   r.post('/runs/:id/cancel', async (req, res) => {
-    const id = parse(IdParam, req.params.id);
+    const id = idParam(c.ids, 'run', req.params.id);
     await c.queries.runDetail(id); // 404 if unknown
     if (!await c.stores.runs.cancelIfQueued(id, c.deps.clock.now())) {
       throw new GitVaultError('CONFLICT', "Only queued backups can be cancelled; a running backup will finish or time out safely.");

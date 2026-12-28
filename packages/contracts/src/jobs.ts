@@ -89,6 +89,8 @@ const repoView = z.object({ kind: RepoKind, githubId: z.number().int().nullable(
 export const jobWarning = z.enum(['LFS_DETECTED', 'SUBMODULES_DETECTED', 'CREDENTIAL_EXPIRING', 'CREDENTIAL_EXPIRED']);
 export const jobSummary = z.object({
   id: Id,
+  /** Encrypted id used in URLs (/jobs/<ref>); the API accepts it wherever it takes a job id in the path. */
+  ref: z.string(),
   name: z.string(),
   enabled: z.boolean(),
   archived: z.boolean(),
@@ -101,7 +103,7 @@ export const jobSummary = z.object({
   schedule,
   nextRunAt: IsoDate.nullable(),
   lastSuccessAt: IsoDate.nullable(),
-  lastRun: z.object({ id: Id, state: RunState, finishedAt: IsoDate.nullable() }).nullable(),
+  lastRun: z.object({ id: Id, ref: z.string(), state: RunState, finishedAt: IsoDate.nullable() }).nullable(),
   warnings: z.array(jobWarning),
 });
 export type JobSummary = z.infer<typeof jobSummary>;

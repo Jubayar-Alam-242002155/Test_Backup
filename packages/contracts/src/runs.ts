@@ -4,10 +4,10 @@ import { AttentionReason, BranchAction, Id, IsoDate, RunState, RunTrigger, Sha }
 const apiErr = z.object({ code: z.string(), message: z.string() });
 
 export const runSummary = z.object({
-  id: Id, jobId: Id, jobName: z.string(), attempt: z.number().int(), trigger: RunTrigger, state: RunState,
+  id: Id, ref: z.string(), jobId: Id, jobRef: z.string(), jobName: z.string(), attempt: z.number().int(), trigger: RunTrigger, state: RunState,
   queuedAt: IsoDate, startedAt: IsoDate.nullable(), finishedAt: IsoDate.nullable(), durationMs: z.number().int().nullable(),
   branchesTotal: z.number().int().nullable(), branchesChanged: z.number().int().nullable(), commitsAdded: z.number().int().nullable(),
-  error: apiErr.nullable(), nextAttemptRunId: Id.nullable(),
+  error: apiErr.nullable(), nextAttemptRunId: Id.nullable(), nextAttemptRunRef: z.string().nullable(),
 });
 export type RunSummary = z.infer<typeof runSummary>;
 
@@ -19,7 +19,7 @@ export const branchResult = z.object({
 export type BranchResult = z.infer<typeof branchResult>;
 
 export const runDetail = runSummary.extend({
-  previousRunId: Id.nullable(), workerId: z.string().nullable(), branches: z.array(branchResult), suggestedAction: z.string().nullable(),
+  previousRunId: Id.nullable(), previousRunRef: z.string().nullable(), workerId: z.string().nullable(), branches: z.array(branchResult), suggestedAction: z.string().nullable(),
 });
 export type RunDetail = z.infer<typeof runDetail>;
 

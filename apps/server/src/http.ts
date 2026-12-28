@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import type { z } from 'zod';
-import { GitVaultError, type Session } from '@gitvault/core';
+import { GitVaultError, type IdCodec, type RefKind, type Session } from '@gitvault/core';
 
 /** Parses input with a contract schema; failures become VALIDATION errors with field paths. */
 export function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
@@ -45,3 +45,14 @@ export function clearSessionCookie(req: Request, res: Response): void {
 }
 
 export const toDate = (iso: string): Date => new Date(iso);
+
+/**
+ * A job or run id from a URL path: the encrypted ref the UI uses (/jobs/<ref>), or a plain number
+ * (API clients, older links). Anything else is a 404, the same answer as for an unknown id.
+ */
+export function idParam(ids: IdCodec, kind: RefKind, raw: string | undefined): number {
+  const value = raw ?? '';
+  const id = /^[1-9]\d{0,15}$/.test(value) ? Number(value) : ids.decode(kind, value);
+  if (id === null || !Number.isSafeInteger(id) || id <= 0) throw new GitVaultError('NOT_FOUND', kind === 'job' ? 'Job not found.' : 'Run not found.');
+  return id;
+}

@@ -208,6 +208,11 @@ describe('end-to-end: job → worker → backup (real git, fake GitHub)', () => 
     expect(stats.recent[0]!.durationMs).toBeGreaterThanOrEqual(0);
     const dash = await c.queries.dashboard();
     expect(dash.stats).toMatchObject({ archivedJobs: 0, days: 14, totals: { runs: 1, commitsAdded: 1 } });
+    // URLs carry encrypted refs, never the numeric ids.
+    expect(summary.ref).not.toBe(String(job.id));
+    expect(c.ids.decode('job', summary.ref)).toBe(job.id);
+    expect(c.ids.decode('run', summary.lastRun!.ref)).toBe(detail.id);
+    expect((await c.queries.runDetail(detail.id)).jobRef).toBe(summary.ref);
     await expect(c.queries.stats(job.id + 999, 30)).rejects.toMatchObject({ category: 'NOT_FOUND' });
   });
 

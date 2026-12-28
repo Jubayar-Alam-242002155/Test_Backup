@@ -7,6 +7,7 @@ import { deriveJobHealth, type JobHealth } from '../domain/job-health';
 import type { RunState } from '../domain/run-state';
 import type { Ownership, Schedule } from '../domain/types';
 import { GitVaultError } from '../errors/gitvault-error';
+import type { IdCodec } from '../adapters/crypto/id-codec';
 import type { Clock, GitProvider } from '../ports';
 import type { CredentialService } from './credential-service';
 
@@ -28,8 +29,10 @@ export interface JobSummaryView {
   schedule: Schedule;
   nextRunAt: Date | null;
   lastSuccessAt: Date | null;
-  lastRun: { id: number; state: RunState; finishedAt: Date | null } | null;
+  lastRun: { id: number; ref: string; state: RunState; finishedAt: Date | null } | null;
   warnings: JobWarning[];
+  /** Encrypted id for URLs. */
+  ref: string;
 }
 
 export interface JobDetailView extends JobSummaryView {
@@ -63,14 +66,15 @@ export interface BranchResultView {
 }
 
 export interface RunSummaryView {
-  id: number; jobId: number; jobName: string; attempt: number; trigger: RunRow['trigger']; state: RunState;
+  id: number; ref: string; jobId: number; jobRef: string; jobName: string; attempt: number; trigger: RunRow['trigger']; state: RunState;
   queuedAt: Date; startedAt: Date | null; finishedAt: Date | null; durationMs: number | null;
   branchesTotal: number | null; branchesChanged: number | null; commitsAdded: number | null;
-  error: { code: string; message: string } | null; nextAttemptRunId: number | null;
+  error: { code: string; message: string } | null; nextAttemptRunId: number | null; nextAttemptRunRef: string | null;
 }
 
 export interface RunDetailView extends RunSummaryView {
   previousRunId: number | null;
+  previousRunRef: string | null;
   workerId: string | null;
   branches: BranchResultView[];
   suggestedAction: string | null;
@@ -84,7 +88,7 @@ const WORKER_HEALTHY_MS = 2 * 60_000;
 export class QueryService {
   constructor(private readonly deps: {
     jobs: JobStore; runs: RunStore; repos: RepositoryStore; system: SystemStore;
-    credentials: CredentialService; provider: GitProvider; clock: Clock; appVersion: string;
+    credentials: CredentialService; provider: GitProvider; clock: Clock; appVersion: string; ids: IdCodec;
   }) {}
 
   async listJobs(includeArchived = false): Promise<JobSummaryView[]> {
@@ -138,6 +142,7 @@ export class QueryService {
     return {
       ...(await this.runSummary(run, job?.name ?? '(deleted job)')),
       previousRunId: run.previousRunId,
+      previousRunRef: run.previousRunId ? this.deps.ids.encode('run', run.previousRunId) : null,
       workerId: run.workerId,
       branches,
       suggestedAction: suggestAction(run, branches, job ? await this.credentialLabels(job) : null),
@@ -244,7 +249,7 @@ export class QueryService {
     }
     const now = this.deps.clock.now();
     return {
-      id: job.id, name: job.name, enabled: job.enabled, archived: job.archivedAt !== null,
+      id: job.id, ref: this.deps.ids.encode('job', job.id), name: job.name, enabled: job.enabled, archived: job.archivedAt !== null,
       health: job.archivedAt ? 'disabled' : deriveJobHealth({ enabled: job.enabled, lastRunState: latest?.state ?? null, lastSuccessAt, createdAt: job.createdAt, schedule: job.schedule, now }),
       source: { kind: src.provider, githubId: src.githubId, fullName: repoDisplayName(src), visibility: src.visibility },
       destination: { kind: dst.provider, githubId: dst.githubId, fullName: repoDisplayName(dst), visibility: dst.visibility, ownership: job.destinationOwnership },
@@ -253,7 +258,7 @@ export class QueryService {
       schedule: job.schedule,
       nextRunAt: job.enabled && !job.archivedAt ? job.nextRunAt : null,
       lastSuccessAt,
-      lastRun: latest ? { id: latest.id, state: latest.state, finishedAt: latest.finishedAt } : null,
+      lastRun: latest ? { id: latest.id, ref: this.deps.ids.encode('run', latest.id), state: latest.state, finishedAt: latest.finishedAt } : null,
       warnings: [...warnings],
     };
   }
@@ -261,12 +266,13 @@ export class QueryService {
   private async runSummary(r: RunRow, jobName: string): Promise<RunSummaryView> {
     const next = r.state === 'retrying' || r.state === 'interrupted' ? await this.deps.runs.nextAttempt(r.id) : undefined;
     return {
-      id: r.id, jobId: r.jobId, jobName, attempt: r.attempt, trigger: r.trigger, state: r.state,
+      id: r.id, ref: this.deps.ids.encode('run', r.id), jobId: r.jobId, jobRef: this.deps.ids.encode('job', r.jobId), jobName, attempt: r.attempt, trigger: r.trigger, state: r.state,
       queuedAt: r.queuedAt, startedAt: r.startedAt, finishedAt: r.finishedAt,
       durationMs: r.startedAt && r.finishedAt ? r.finishedAt.getTime() - r.startedAt.getTime() : null,
       branchesTotal: r.branchesTotal, branchesChanged: r.branchesChanged, commitsAdded: r.commitsAdded,
       error: r.errorCategory ? { code: r.errorCategory, message: r.errorMessage ?? '' } : null,
       nextAttemptRunId: next?.id ?? null,
+      nextAttemptRunRef: next ? this.deps.ids.encode('run', next.id) : null,
     };
   }
 

@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { IdCodec } from './adapters/crypto/id-codec';
 import type { Db } from './adapters/db/connection';
 import { AuthStore, CredentialStore, JobStore, RepositoryStore, RunStore, SystemStore } from './adapters/db/stores';
 import type { Clock, DiskSpace, GitOps, GitProvider, Logger, PasswordHasher, SecretCipher } from './ports';
@@ -52,7 +53,9 @@ export function createContainer(d: ContainerDeps) {
   );
   const discovery = new DiscoveryService({ provider: d.provider, credentials, clock: d.clock });
   const jobs = new JobService({ jobs: stores.jobs, runs: stores.runs, repos: stores.repos, system: stores.system, credentials, discovery, clock: d.clock, git: d.git, localRoots: d.localRoots ?? [homedir()] });
-  const queries = new QueryService({ jobs: stores.jobs, runs: stores.runs, repos: stores.repos, system: stores.system, credentials, provider: d.provider, clock: d.clock, appVersion: d.appVersion });
+  // Encrypted job/run ids for URLs; the key is derived from the master key, so refs are stable per install.
+  const ids = new IdCodec(d.cipher.deriveKey('gitvault/url-ids/v1'));
+  const queries = new QueryService({ jobs: stores.jobs, runs: stores.runs, repos: stores.repos, system: stores.system, credentials, provider: d.provider, clock: d.clock, appVersion: d.appVersion, ids });
   const engine = new SyncEngine({ git: d.git, logger: d.logger, ...(d.disk ? { disk: d.disk } : {}) }, { minFreeBytes: d.minFreeBytes ?? 1024 * 1024 * 1024 });
   const queue = new RunQueue({ runs: stores.runs, clock: d.clock, logger: d.logger });
   const executor = new RunExecutor({ jobs: stores.jobs, runs: stores.runs, repos: stores.repos, credentials, provider: d.provider, engine, queue, clock: d.clock, logger: d.logger, mirrorsDir: d.mirrorsDir, git: d.git });
@@ -66,7 +69,7 @@ export function createContainer(d: ContainerDeps) {
       return { runRetentionDays: s.runRetentionDays, stepRetentionDays: s.stepRetentionDays, unusedMirrorDays: 30, auditRetentionDays: 730 };
     },
   );
-  return { stores, settings, auth, credentials, discovery, jobs, queries, engine, queue, executor, scheduler, watcher, recovery, housekeeping, deps: d };
+  return { ids, stores, settings, auth, credentials, discovery, jobs, queries, engine, queue, executor, scheduler, watcher, recovery, housekeeping, deps: d };
 }
 
 export type Container = ReturnType<typeof createContainer>;
