@@ -39,6 +39,7 @@ export async function launchChrome(chromePath, profileDir, port) {
   await send('Runtime.enable');
   await send('Log.enable');
 
+  let metrics = null; // the viewport() override in effect, restored after screenshots
   const evaluate = async (expr) => {
     const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
@@ -58,6 +59,16 @@ export async function launchChrome(chromePath, profileDir, port) {
     evaluate,
     /** Forces the light or dark colour scheme (headless Chrome follows the OS otherwise). */
     colorScheme: (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }),
+    /** Real (trusted) key press, e.g. 'Escape': synthetic events can't close a <dialog>. */
+    press: async (key) => {
+      const codes = { Escape: 27, Enter: 13, Tab: 9 };
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: codes[key] ?? 0 });
+    },
+    /** Emulates a viewport size (mobile layout checks); call with no arguments to reset. */
+    viewport: (width, height) => {
+      metrics = width ? { width, height, deviceScaleFactor: 1, mobile: width < 768 } : null;
+      return metrics ? send('Emulation.setDeviceMetricsOverride', metrics) : send('Emulation.clearDeviceMetricsOverride');
+    },
     waitFor,
     goto: async (url) => { await send('Page.navigate', { url }); await waitFor(`document.readyState === 'complete'`, 'page load'); },
     waitText: (text, timeoutMs) => waitFor(`document.body.innerText.includes(${js(text)})`, `text "${text}"`, timeoutMs),
@@ -83,9 +94,24 @@ export async function launchChrome(chromePath, profileDir, port) {
       await waitFor(`!![...document.querySelectorAll('label')].find(l => l.innerText.includes(${js(labelText)}))`, `checkbox "${labelText}"`);
       await evaluate(`[...document.querySelectorAll('label')].find(l => l.innerText.includes(${js(labelText)})).querySelector('input').click()`);
     },
+    /**
+     * Full-page screenshot. The viewport is grown to the page height first (instead of
+     * captureBeyondViewport) so fixed layers such as the app's background cover the whole image.
+     * With a modal open the page can't scroll, so the visible viewport is captured as is.
+     */
     screenshot: async (file) => {
-      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
-      writeFileSync(file, Buffer.from(data, 'base64'));
+      const [width, height, full, modal] = await evaluate(`[innerWidth, innerHeight, document.documentElement.scrollHeight, !!document.querySelector('dialog[open]')]`);
+      const grow = !modal && full > height;
+      if (grow) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: full, deviceScaleFactor: 1, mobile: width < 768 });
+        await evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      }
+      try {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(file, Buffer.from(data, 'base64'));
+      } finally {
+        if (grow) await (metrics ? send('Emulation.setDeviceMetricsOverride', metrics) : send('Emulation.clearDeviceMetricsOverride'));
+      }
     },
     close: () => { try { ws.close(); } catch { /* ignore */ } proc.kill('SIGKILL'); },
   };

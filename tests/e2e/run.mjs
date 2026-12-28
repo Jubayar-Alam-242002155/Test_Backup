@@ -101,12 +101,27 @@ async function main() {
   await c.type('#password', 'correct horse battery staple');
   await c.type('#confirm', 'correct horse battery staple');
   await c.click('Create account');
-  await c.waitText('Are my backups safe right now?');
-  log('owner account created, dashboard shown');
+  await c.waitText('Recent backup activity');
+  const wantDark = process.env.E2E_COLOR_SCHEME === 'dark';
+  if (await c.evaluate(`document.documentElement.classList.contains('dark')`) !== wantDark) throw new Error('theme does not follow the OS colour scheme');
+  log('owner account created, overview shown in the OS colour scheme');
   await shot('dashboard-empty');
 
-  // ---- 2. add a token
-  await c.click('Credentials');
+  // ---- 2. add a token (first: the modal's unsaved-changes guard, Escape handling and focus return)
+  await c.click('GitHub accounts');
+  await c.waitText('No GitHub tokens yet');
+  // Focus, then activate (as a keyboard user does): element.click() alone does not move focus.
+  await c.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find(e => e.innerText.trim() === 'Add token'); b.focus(); b.click(); })()`);
+  await c.type('#label', 'draft');
+  await c.press('Escape');
+  await c.waitText('Discard your unsaved changes?');
+  await c.click('Keep editing');
+  if (!(await c.evaluate(`!!document.querySelector('dialog[open]')`))) throw new Error('"Keep editing" closed the dialog');
+  await c.press('Escape');
+  await c.click('Discard');
+  await c.waitFor(`!document.querySelector('dialog[open]')`, 'the dialog to close after Discard');
+  await c.waitFor(`document.activeElement?.innerText?.trim() === 'Add token'`, 'focus to return to the Add token button');
+  log('modal: Escape asks before discarding typed input; focus returns to the opener');
   await c.click('Add token');
   await c.type('#label', 'Personal');
   await c.type('#token', TOKEN);
@@ -149,10 +164,15 @@ async function main() {
   log(`backup pushed: main=${head(dst, 'main').slice(0, 8)} develop=${head(dst, 'develop').slice(0, 8)}; UI shows Healthy`);
   await shot('job-healthy');
   const jobUrl = await c.evaluate('location.href');
-  await c.click('Dashboard');
-  await c.waitText('Backup jobs');
+  // Addresses carry encrypted refs, never database ids; an old numeric link is rewritten to the ref.
+  if (!/\/jobs\/[A-Za-z0-9_-]{22}$/.test(jobUrl)) throw new Error(`job URL shows a raw id: ${jobUrl}`);
+  await c.goto(`${base}/jobs/1`);
+  await c.waitFor(`location.pathname === ${JSON.stringify(new URL(jobUrl).pathname)}`, 'numeric job link rewritten to its ref');
+  await c.waitText('Recent runs');
+  await c.click('Overview');
+  await c.waitText('Recent backup activity');
   await c.waitText('Healthy');
-  await c.waitFor(`!document.body.innerText.includes('Running')`, 'dashboard to show the finished run');
+  await c.waitFor(`!/Backing up|Pending/.test(document.body.innerText)`, 'overview to show the finished run');
   await shot('dashboard');
   await c.goto(jobUrl);
   await c.waitText('Recent runs');
@@ -186,6 +206,7 @@ async function main() {
   await c.evaluate(`[...document.querySelectorAll('a')].find(a => /^#\\d+$/.test(a.innerText.trim())).click()`);
   await c.waitText('What to do');
   await c.waitText('Needs attention');
+  if (!/^\/runs\/[A-Za-z0-9_-]{22}$/.test(await c.evaluate('location.pathname'))) throw new Error('run URL shows a raw id');
   log('run detail shows the explanation and suggested action');
   await shot('run-detail');
 
@@ -233,7 +254,7 @@ async function main() {
   log('new commit in the folder backed up automatically by the watcher (trigger "New commits")');
 
   // ---- 10b. search jobs and runs, then delete a job (its backup repository must stay intact)
-  await c.click('Jobs');
+  await c.click('Repositories');
   await c.waitText('acme/api backup');
   await c.type('input[aria-label="Search jobs"]', 'work');
   await c.evaluate(`new Promise((r) => setTimeout(r, 300))`);
@@ -242,27 +263,49 @@ async function main() {
   await shot('jobs-search');
   const backupBefore = head(localBackup, 'main');
   await c.evaluate(`document.querySelector('[aria-label="Delete work backup"]').click()`);
-  await c.waitText('Type the job name to confirm');
+  await c.waitText('to confirm');
   await c.type('#confirm-delete', 'work backup');
+  await new Promise((r) => setTimeout(r, 400)); // let the dialog's entry animation finish
   await shot('delete-job');
   await c.click('Delete job');
   await c.waitText('No jobs match', 15_000);
   if (head(localBackup, 'main') !== backupBefore) throw new Error('deleting the job changed the backup repository!');
-  await c.click('Run history');
+  await c.click('Backup history');
   await c.type('input[aria-label="Search runs"]', 'acme');
   await c.waitText('acme/api backup');
-  if (await c.hasText('work backup')) throw new Error('runs of the deleted job are still listed');
+  // Only the page content: the "work backup was deleted" toast may still be showing.
+  if (await c.evaluate(`document.querySelector('main').innerText.includes('work backup')`)) throw new Error('runs of the deleted job are still listed');
   log('job search, run search and job delete work; the backup repository was left intact');
 
-  // ---- 10. settings + logout
-  await c.click('Settings');
+  // ---- 10. activity, policies, security, mobile layout, logout
+  await c.click('Activity monitor');
   await c.waitText('Audit log');
   const activeTab = await c.evaluate(`document.querySelector('nav [aria-current=page]')?.innerText.trim()`);
-  if (activeTab !== 'Settings') throw new Error(`the nav marks "${activeTab}" as the current page on Settings`);
-  await shot('settings');
+  if (activeTab !== 'Activity monitor') throw new Error(`the nav marks "${activeTab}" as the current page on Activity monitor`);
+  await shot('activity');
+  await c.click('Backup policies');
+  await c.waitText('Safety rules');
+  await c.click('Security');
+  await c.waitText('How your data is protected');
+  await shot('security');
+  await c.viewport(390, 844);
+  await c.goto(`${base}/jobs`);
+  await c.waitText('acme/api backup');
+  if (await c.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('the repositories page overflows horizontally on a phone');
+  await shot('mobile-repositories');
+  await c.evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`);
+  await c.waitFor(`!!document.querySelector('dialog[open] nav[aria-label=Main]')`, 'the mobile navigation drawer');
+  await new Promise((r) => setTimeout(r, 400)); // drawer slide-in
+  await shot('mobile-nav');
+  await c.press('Escape');
+  await c.waitFor(`!document.querySelector('dialog[open]')`, 'the drawer to close on Escape');
+  await c.viewport();
+  await c.goto(`${base}/`);
+  await c.waitText('Recent backup activity');
+  await c.evaluate(`document.querySelector('button[aria-label="Account"]').click()`);
   await c.click('Log out');
   await c.waitText('Sign in to GitVault');
-  log('restore commands, settings and logout work');
+  log('activity, policies, security, phone layout (no overflow, drawer) and logout work');
 
   if (c.consoleErrors.length) throw new Error(`browser console errors:\n${c.consoleErrors.join('\n')}`);
   log('no browser console errors (CSP violations would appear here)');
