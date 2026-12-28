@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",
-    "croner": "11.2.0",
+    "croner": "11.2.1",
     "drizzle-orm": "0.45.4",
     "mysql2": "3.27.0",
     "pino": "10.4.0",
