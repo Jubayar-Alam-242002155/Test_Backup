@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import type { JobDetail, Repository, Schedule, ValidateJobResponse } from '@gitvault/contracts';
 import { BranchPicker, CredentialSelect, RepoPicker, ScheduleEditor, type MappingRow } from '../components/pickers';
 import { emptyGitDestination, emptyLocalSource, GitDestinationPicker, localBranches, LocalSourcePicker, type GitDestinationState, type LocalSourceState } from '../components/local-pickers';
+import { AuthorizationField, OWN_CODE } from '../components/authorization';
 import { Icon, type IconName } from '../components/icons';
 import { Alert, Badge, Button, Card, Check, Field, Input, LinkButton, PageHeader, Textarea, cn } from '../components/ui';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -35,7 +36,7 @@ export function JobWizardPage() {
   const [mappings, setMappings] = useState<MappingRow[]>([]);
   const [schedule, setSchedule] = useState<Schedule>({ kind: 'interval', minutes: 360 });
   const [name, setName] = useState('');
-  const [authorizedBy, setAuthorizedBy] = useState('');
+  const [authorizedBy, setAuthorizedBy] = useState(OWN_CODE);
   const [authorizationNote, setAuthorizationNote] = useState('');
   const [allowPublic, setAllowPublic] = useState(false);
   const [runImmediately, setRunImmediately] = useState(true);
@@ -207,9 +208,7 @@ export function JobWizardPage() {
               <ScheduleEditor value={schedule} onChange={setSchedule} />
               {v?.derived.nextRuns && <p className="text-xs text-muted">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
             </Field>
-            <Field label="Who authorized this backup?" htmlFor="auth" hint='Required. e.g. "Me — my own repository" or "Team lead, email 2026-12-01".'>
-              <Input id="auth" value={authorizedBy} onChange={(e) => setAuthorizedBy(e.target.value)} maxLength={200} />
-            </Field>
+            <AuthorizationField idPrefix="auth" value={authorizedBy} onChange={setAuthorizedBy} />
             <Field label="Note" htmlFor="note" optional><Textarea id="note" rows={2} value={authorizationNote} onChange={(e) => setAuthorizationNote(e.target.value)} maxLength={2000} /></Field>
             <Check checked={runImmediately} onChange={setRunImmediately} label="Run the first backup right away" />
 
@@ -235,7 +234,7 @@ export function JobWizardPage() {
           {step < 3 ? (
             <Button disabled={!canNext} onClick={() => goTo(step + 1)}>Next<Icon name="chevronRight" className="h-4 w-4" /></Button>
           ) : (
-            <Button loading={saving} disabled={!v?.valid || validation.isFetching} onClick={() => void save()}>Create job</Button>
+            <Button loading={saving} disabled={!v?.valid || validation.isFetching || !authorizedBy.trim()} onClick={() => void save()}>Create job</Button>
           )}
         </div>
       </Card>

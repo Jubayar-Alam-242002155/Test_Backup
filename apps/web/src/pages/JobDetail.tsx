@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { JobDetail, LocalInspectResponse, RestoreResponse, Schedule } from '@gitvault/contracts';
 import { BarChart, bucketByDay, OUTCOME_SERIES } from '../components/charts';
+import { AuthorizationField, describeAuthorization } from '../components/authorization';
 import { DeleteJobModal } from '../components/DeleteJobModal';
 import { Icon } from '../components/icons';
 import { emptyLocalSource, localBranches } from '../components/local-pickers';
@@ -101,7 +102,7 @@ function EditModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
     onError: (e) => setError(e instanceof ApiError && e.fields.length ? e.fields.map((f) => `${f.path}: ${f.message}`).join(' · ') : errorMessage(e)),
   });
   const nameError = v.name.trim() ? undefined : 'Enter a name.';
-  const authError = v.authorizedBy.trim() ? undefined : 'Say who authorized this backup.';
+  const authError = !v.authorizedBy.trim();
   const canSave = dirty && v.mappings.length > 0 && !nameError && !authError;
 
   return (
@@ -137,10 +138,8 @@ function EditModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
             <BranchPicker credentialId={v.srcCred ?? undefined} githubId={job.source.githubId ?? undefined} ownership={job.destination.ownership} value={v.mappings} onChange={(m) => set('mappings', m)} />
           )}
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Authorized by" htmlFor="eauth" error={authError}><Input id="eauth" value={v.authorizedBy} maxLength={200} onChange={(e) => set('authorizedBy', e.target.value)} /></Field>
-          <Field label="Note" htmlFor="enote" optional><Textarea id="enote" rows={1} value={v.note} maxLength={2000} onChange={(e) => set('note', e.target.value)} /></Field>
-        </div>
+        <AuthorizationField idPrefix="eauth" value={v.authorizedBy} onChange={(a) => set('authorizedBy', a)} />
+        <Field label="Note" htmlFor="enote" optional><Textarea id="enote" rows={2} value={v.note} maxLength={2000} onChange={(e) => set('note', e.target.value)} /></Field>
       </form>
     </Modal>
   );
@@ -299,7 +298,7 @@ export function JobDetailPage() {
               {j.localSource && <DetailRow label="Backs up">{j.localSource.refMode === 'remote' ? <><code className="text-[12.5px]">{j.localSource.remote}/*</code> (server branches){j.localSource.fetchFirst ? ', fetched first' : ''}</> : 'Local branches'}</DetailRow>}
               {j.localSource && <DetailRow label="New commits">{j.localSource.watchChanges ? 'Backed up within a minute' : 'Wait for the schedule'}</DetailRow>}
               <DetailRow label="Destination access">{j.destinationCredential ? <>Token “{j.destinationCredential.label}”</> : 'Your git login'}</DetailRow>
-              <DetailRow label="Authorized by">{j.authorizedBy}</DetailRow>
+              <DetailRow label="Whose code">{describeAuthorization(j.authorizedBy)}</DetailRow>
               {j.authorizationNote && <DetailRow label="Note">{j.authorizationNote}</DetailRow>}
               <DetailRow label="Created">{dateTime(j.createdAt)}</DetailRow>
             </dl>

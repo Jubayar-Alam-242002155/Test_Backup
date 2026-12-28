@@ -3,7 +3,7 @@ import {
   Activity, Archive, ChartColumn, Eye, GitCommitHorizontal, Timer, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleMinus, CirclePause, CircleX,
   Clock, Copy, Database, Download, Ellipsis, Folder, FolderGit2, GitBranch, History, Info, KeyRound, LayoutDashboard, Link2, ListChecks, Lock,
   LogOut, Menu, Monitor, Moon, PanelLeft, Pause, Pencil, Play, Plus, RefreshCw, Search, Server, Settings2, Shield, ShieldCheck, Sun, Trash2,
-  TriangleAlert, Vault, X, type LucideIcon,
+  TriangleAlert, User, Users, Vault, X, type LucideIcon,
 } from 'lucide-react';
 
 /**
@@ -62,6 +62,8 @@ const ICONS = {
   commit: GitCommitHorizontal,
   timer: Timer,
   vault: Vault,
+  user: User,
+  users: Users,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS | 'github';
