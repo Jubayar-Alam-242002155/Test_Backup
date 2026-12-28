@@ -174,6 +174,28 @@ async function main() {
   await c.waitText('Healthy');
   await c.waitFor(`!/Backing up|Pending/.test(document.body.innerText)`, 'overview to show the finished run');
   await shot('dashboard');
+
+  // ---- dashboard panels can be dragged anywhere (snap preview, saved per browser) and moved with the keyboard
+  const order = () => c.evaluate(`JSON.stringify([...document.querySelectorAll('[data-widget]')].map((e) => e.dataset.widget))`);
+  const saved = () => c.evaluate(`localStorage.getItem('gitvault-dashboard-layout')`);
+  await c.evaluate('window.scrollTo(0, 0)');
+  const handle = await c.evaluate(`(() => { const r = document.querySelector('[data-widget="upcoming"] [data-drag-handle]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const kpis = await c.evaluate(`(() => { const r = document.querySelector('[data-widget="kpis"]').getBoundingClientRect(); return [r.right - r.width * 0.1, r.top + r.height / 2]; })()`);
+  await c.drag(handle[0], handle[1], kpis[0], kpis[1], async () => {
+    await new Promise((r) => setTimeout(r, 250));
+    await shot('dashboard-dragging');
+  });
+  await c.waitFor(`${JSON.stringify(JSON.stringify([['kpis', 'upcoming'], ['runs'], ['commits', 'attention'], ['activity', 'outcomes'], ['repos']]))} === localStorage.getItem('gitvault-dashboard-layout')`, 'panel dropped next to the key figures');
+  await c.goto(`${base}/`);
+  await c.waitText('Recent backup activity');
+  if (!(await order()).startsWith('["kpis","upcoming"')) throw new Error(`layout not kept after reload: ${await order()}`);
+  await c.evaluate(`document.querySelector('[data-widget="upcoming"] [data-drag-handle]').focus()`);
+  await c.press('ArrowDown');
+  await c.waitFor(`JSON.parse(localStorage.getItem('gitvault-dashboard-layout'))[1].join() === 'upcoming'`, 'keyboard move to its own row');
+  await c.click('Reset layout');
+  await c.waitFor(`localStorage.getItem('gitvault-dashboard-layout') === null`, 'layout reset');
+  if (await saved() !== null) throw new Error('reset did not clear the saved layout');
+  log('dashboard panels: mouse drag with snap preview, keyboard move, kept after reload, reset');
   await c.goto(jobUrl);
   await c.waitText('Recent runs');
 

@@ -61,8 +61,20 @@ export async function launchChrome(chromePath, profileDir, port) {
     colorScheme: (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }),
     /** Real (trusted) key press, e.g. 'Escape': synthetic events can't close a <dialog>. */
     press: async (key) => {
-      const codes = { Escape: 27, Enter: 13, Tab: 9 };
+      const codes = { Escape: 27, Enter: 13, Tab: 9, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39 };
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: codes[key] ?? 0 });
+    },
+    /** A real mouse drag (press, move in steps, release) in viewport coordinates. `during` runs before the release. */
+    drag: async (x1, y1, x2, y2, during) => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: 1, clickCount: 1 });
+      const steps = 12;
+      for (let i = 1; i <= steps; i++) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1 + ((x2 - x1) * i) / steps, y: y1 + ((y2 - y1) * i) / steps, button: 'left', buttons: 1 });
+        await new Promise((r) => setTimeout(r, 16));
+      }
+      if (during) await during();
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', buttons: 0, clickCount: 1 });
     },
     /** Emulates a viewport size (mobile layout checks); call with no arguments to reset. */
     viewport: (width, height) => {
@@ -100,6 +112,13 @@ export async function launchChrome(chromePath, profileDir, port) {
      * With a modal open the page can't scroll, so the visible viewport is captured as is.
      */
     screenshot: async (file) => {
+      // Let entrance animations finish (infinite ones such as spinners and skeletons excepted).
+      await evaluate(`Promise.race([
+        Promise.all(document.getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {}))),
+        new Promise((r) => setTimeout(r, 2000)),
+      ])`);
       const [width, height, full, modal] = await evaluate(`[innerWidth, innerHeight, document.documentElement.scrollHeight, !!document.querySelector('dialog[open]')]`);
       const grow = !modal && full > height;
       if (grow) {
