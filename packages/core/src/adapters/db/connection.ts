@@ -106,11 +106,13 @@ export function parseDbDate(v: string | Date | null): Date | null {
   return new Date(`${v.replace(' ', 'T')}Z`);
 }
 
-/** The MySQL error code ('ER_DUP_ENTRY', …) of an error, also when drizzle wrapped it. */
+/** The MySQL error code ('ER_DUP_ENTRY', …) of an error, also when drizzle wrapped it. Same names on MariaDB. */
 export function mysqlCode(e: unknown): string | undefined {
   for (let cur: unknown = e, depth = 0; cur && depth < 4; depth++) {
     if (typeof cur === 'object' && 'code' in cur && typeof (cur as { code: unknown }).code === 'string') {
-      const code = (cur as { code: string }).code;
+      const { code, errno, sqlMessage } = cur as { code: string; errno?: number; sqlMessage?: string };
+      // MariaDB reports a failed CHECK as errno 4025, which the MySQL driver names after an unrelated MySQL error.
+      if (errno === 4025 && /^CONSTRAINT .* failed/i.test(sqlMessage ?? '')) return 'ER_CHECK_CONSTRAINT_VIOLATED';
       if (code.startsWith('ER_')) return code;
     }
     cur = typeof cur === 'object' && cur !== null && 'cause' in cur ? (cur as { cause: unknown }).cause : undefined;
@@ -185,13 +187,15 @@ export async function openDatabase(config: DbConfig): Promise<Db> {
   try {
     const [rows] = await pool.query<(mysql.RowDataPacket & { v: string })[]>('SELECT VERSION() AS v');
     const version = rows[0]?.v ?? '';
-    if (!/mariadb/i.test(version)) {
-      const [maj = 0, min = 0, patch = 0] = version.split(/[.-]/).map(Number);
-      if (maj < 8 || (maj === 8 && min === 0 && patch < 16)) throw new Error(`MySQL ${version} is too old: GitVault needs MySQL 8.0.16 or newer (it relies on CHECK constraints).`);
+    const [maj = 0, min = 0, patch = 0] = version.split(/[.-]/).map(Number);
+    if (/mariadb/i.test(version)) {
+      if (maj < 10 || (maj === 10 && min < 5)) throw new Error(`MariaDB ${version} is too old: GitVault needs MariaDB 10.5 or newer, or MySQL 8.0.16 or newer. XAMPP before 8.2 ships MariaDB 10.4: update XAMPP or install MySQL 8.`);
+    } else if (maj < 8 || (maj === 8 && min === 0 && patch < 16)) {
+      throw new Error(`MySQL ${version} is too old: GitVault needs MySQL 8.0.16 or newer (it relies on CHECK constraints).`);
     }
   } catch (e) {
     await pool.end().catch(() => {});
-    if (e instanceof Error && e.message.startsWith('MySQL ')) throw e;
+    if (e instanceof Error && e.message.includes(' is too old: ')) throw e; // version check: already readable
     throw new Error(describeConnectionError(e, config), { cause: e });
   }
   return new Db(drizzle(pool, { schema, mode: 'default' }), pool, config);
@@ -236,8 +240,40 @@ export async function appliedMigrationCount(db: Db): Promise<number> {
  */
 export async function runMigrations(db: Db, migrationsDir: string): Promise<{ applied: number }> {
   const before = await appliedMigrationCount(db);
-  await migrate(db.orm, { migrationsFolder: migrationsDir });
+  if (before === 0) {
+    // MySQL can't roll back CREATE TABLE: a first setup that failed halfway leaves some tables
+    // behind, and every later start would fail on the first one ("Table ... already exists").
+    // Never dropped automatically: the database might belong to another app with a "jobs" table.
+    const [rows] = await db.pool.query<(mysql.RowDataPacket & { t: string })[]>(
+      'SELECT table_name AS t FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_name');
+    if (rows.length > 0) {
+      const name = db.config.database;
+      throw new Error(
+        `The database "${name}" already has tables (${rows.map((r) => r.t).join(', ')}) but GitVault was never set up in it. `
+        + `Usually an earlier first start stopped halfway. If "${name}" is only for GitVault, delete it `
+        + `(phpMyAdmin: select "${name}" → Operations → Drop the database, or: DROP DATABASE \`${name}\`;) and start GitVault again. `
+        + `If another program uses it, set DB_DATABASE in .env to a new name instead.`);
+    }
+  }
+  try {
+    await migrate(db.orm, { migrationsFolder: migrationsDir });
+  } catch (e) {
+    // Drizzle's message is only the SQL that failed; the server's reason is in the cause.
+    const reason = sqlReason(e);
+    const [rows] = await db.pool.query<(mysql.RowDataPacket & { v: string })[]>('SELECT VERSION() AS v').catch(() => [[] as never[]]);
+    const server = rows[0]?.v ? ` on ${/mariadb/i.test(rows[0].v) ? 'MariaDB' : 'MySQL'} ${rows[0].v}` : '';
+    throw new Error(`Could not create GitVault's tables${server}: ${reason ?? (e instanceof Error ? e.message : String(e))}`, { cause: e });
+  }
   return { applied: (await appliedMigrationCount(db)) - before };
+}
+
+/** The database server's own error ("Unknown column ...", code ER_...) from a wrapped query error. */
+export function sqlReason(e: unknown): string | null {
+  for (let cur: unknown = e, i = 0; cur && i < 5; cur = (cur as { cause?: unknown }).cause, i++) {
+    const m = cur as { sqlMessage?: string; code?: string };
+    if (m.sqlMessage) return m.code ? `${m.sqlMessage} (${m.code})` : m.sqlMessage;
+  }
+  return null;
 }
 
 /** Worker: wait until the web process has migrated the schema to the version this build expects. */

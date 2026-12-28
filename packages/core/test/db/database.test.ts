@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import mysql from 'mysql2/promise';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appliedMigrationCount, exportData, expectedMigrationCount, mysqlCode, runMigrations } from '../../src/adapters/db/connection';
+import { appliedMigrationCount, ensureDatabase, exportData, expectedMigrationCount, mysqlCode, openDatabase, runMigrations } from '../../src/adapters/db/connection';
+import { newTestDbName, testServerConfig } from '../helpers/test-db';
 import { MIGRATIONS_DIR, testContainer, type TestContainer } from '../helpers/test-container';
 
 let c: TestContainer;
@@ -28,6 +29,22 @@ describe('schema (docs/12-mysql.md)', () => {
   it('applies all migrations, and running them again changes nothing', async () => {
     expect(await appliedMigrationCount(c.db)).toBe(expectedMigrationCount(MIGRATIONS_DIR));
     expect(await runMigrations(c.db, MIGRATIONS_DIR)).toEqual({ applied: 0 });
+  });
+
+  it('a first setup that stopped halfway is explained, never dropped automatically', async () => {
+    const cfg = { ...testServerConfig(), database: newTestDbName() };
+    await ensureDatabase(cfg);
+    const db = await openDatabase(cfg);
+    try {
+      await db.pool.query('CREATE TABLE audit_log (id int PRIMARY KEY)'); // left over from the failed attempt
+      await expect(runMigrations(db, MIGRATIONS_DIR)).rejects.toThrow(/already has tables \(audit_log\).*never set up.*DROP DATABASE/s);
+      expect(await appliedMigrationCount(db)).toBe(0);
+      await db.pool.query('DROP TABLE audit_log'); // what the owner does after reading the message
+      expect((await runMigrations(db, MIGRATIONS_DIR)).applied).toBe(expectedMigrationCount(MIGRATIONS_DIR));
+    } finally {
+      await db.pool.query('DROP DATABASE IF EXISTS ??', [cfg.database]).catch(() => {});
+      await db.close();
+    }
   });
 
   it('every table is InnoDB with a case-sensitive utf8mb4 collation (git refs are case-sensitive)', async () => {
