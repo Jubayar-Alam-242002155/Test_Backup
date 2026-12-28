@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import type { JobSummary, RunSummary } from '@gitvault/contracts';
 import { BarChart, bucketByDay, OUTCOME_SERIES, ShareBar } from '../components/charts';
+import { DashboardGrid, type DashboardLayout } from '../components/dashboard-grid';
 import { Icon } from '../components/icons';
 import { JobTable } from '../components/JobTable';
 import { PROBLEM_STATUSES, REPO_STATUS, repoStatus, RepoStatusBadge, RunStateIcon } from '../components/status';
@@ -98,6 +99,9 @@ function Upcoming({ jobs }: { jobs: JobSummary[] }) {
 
 const fmt = (n: number) => n.toLocaleString();
 
+/** Default arrangement; the owner can drag panels anywhere (saved in this browser). */
+const DEFAULT_LAYOUT: DashboardLayout = [['kpis'], ['runs', 'upcoming'], ['commits', 'attention'], ['activity', 'outcomes'], ['repos']];
+
 export function DashboardPage() {
   const q = useDashboard();
   const runs = useRuns({ limit: 10 });
@@ -140,7 +144,9 @@ export function DashboardPage() {
         </div>
       )}
 
-      <Card flush className="mb-5 overflow-hidden">
+      <DashboardGrid storageKey="gitvault-dashboard-layout" defaultLayout={DEFAULT_LAYOUT} widgets={[
+        { id: 'kpis', title: 'Key figures', weight: 4, minWidth: 640, node: (
+      <Card flush className="overflow-hidden">
         {!d || !stats ? <div className="grid grid-cols-2 gap-4 p-5 lg:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="space-y-2"><div className="skeleton h-3 w-24 rounded" /><div className="skeleton h-5 w-16 rounded" /></div>)}</div> : (
           <div className="hairline-grid grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4">
             <Metric
@@ -166,38 +172,42 @@ export function DashboardPage() {
           </div>
         )}
       </Card>
-
-      <div className="mb-5 grid items-start gap-5 xl:grid-cols-3">
-        <Card className="xl:col-span-2" title="Backups per day" description={stats ? `Finished runs by outcome, last ${stats.days} days` : undefined}>
+        ) },
+        { id: 'runs', title: 'Backups per day', weight: 2, minWidth: 460, node: (
+        <Card title="Backups per day" description={stats ? `Finished runs by outcome, last ${stats.days} days` : undefined}>
           {!stats ? <div className="skeleton h-44 rounded-xl" /> : <BarChart label="Backups per day by outcome" data={days} series={OUTCOME_SERIES}
             value={(b, k) => b[k as 'ok' | 'other' | 'bad']} unit={(n) => `${n} run${n === 1 ? '' : 's'}`} />}
         </Card>
+        ) },
+        { id: 'upcoming', title: 'Upcoming backups', weight: 1, minWidth: 300, node: (
         <Card flush title="Upcoming backups" description="Next scheduled runs">
           {!d ? <SkeletonRows rows={3} /> : <Upcoming jobs={jobs} />}
         </Card>
-      </div>
-
-      <div className="mb-5 grid items-start gap-5 xl:grid-cols-3">
-        <Card className="xl:col-span-2" title="Commits backed up per day" description="New commits copied to your backups">
+        ) },
+        { id: 'commits', title: 'Commits backed up per day', weight: 2, minWidth: 460, node: (
+        <Card title="Commits backed up per day" description="New commits copied to your backups">
           {!stats ? <div className="skeleton h-44 rounded-xl" /> : <BarChart label="Commits backed up per day" data={days}
             series={[{ key: 'commits', name: 'Commits backed up', color: 'var(--chart-commits)' }]}
             value={(b) => b.commits} unit={(n) => `${fmt(n)} commit${n === 1 ? '' : 's'}`} />}
         </Card>
+        ) },
+        { id: 'attention', title: 'Needs attention', weight: 1, minWidth: 300, node: (
         <Card flush title="Needs attention" description={problems.length ? `${problems.length} repositor${problems.length === 1 ? 'y' : 'ies'}` : undefined}>
           {!d ? <SkeletonRows rows={2} /> : <NeedsAttention jobs={problems} />}
         </Card>
-      </div>
-
-      <div className="mb-5 grid items-start gap-5 xl:grid-cols-3">
-        <Card flush className="xl:col-span-2" title="Recent backup activity" description="The latest runs across all repositories"
+        ) },
+        { id: 'activity', title: 'Recent backup activity', weight: 2, minWidth: 460, node: (
+        <Card flush title="Recent backup activity" description="The latest runs across all repositories"
           actions={<Link to="/runs" className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">Full history<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
           {runs.isPending ? <SkeletonRows rows={6} /> : runs.isError ? <ErrorState error={runs.error} onRetry={() => void runs.refetch()} /> : <RecentActivity runs={runItems.slice(0, 8)} />}
         </Card>
+        ) },
+        { id: 'outcomes', title: 'Backup outcomes', weight: 1, minWidth: 300, node: (
         <Card title="Backup outcomes" description={stats ? `${fmt(recent.length)} finished run${recent.length === 1 ? '' : 's'}, last ${stats.days} days` : undefined}>
           {!stats ? <div className="skeleton h-24 rounded" /> : recent.length === 0 ? <p className="text-sm text-muted">No finished runs in this period.</p> : <ShareBar parts={outcomeParts} total={recent.length} />}
         </Card>
-      </div>
-
+        ) },
+        { id: 'repos', title: 'Repositories', weight: 4, minWidth: 640, node: (
       <Card flush title="Repositories" description="Every backup job and its current state"
         actions={<Link to="/jobs" className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">Manage<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
         {!d ? <SkeletonRows rows={3} /> : jobs.length === 0 ? (
@@ -207,6 +217,8 @@ export function DashboardPage() {
           </Empty>
         ) : <JobTable jobs={jobs} compact />}
       </Card>
+        ) },
+      ]} />
     </>
   );
 }

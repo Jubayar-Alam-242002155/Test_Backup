@@ -305,6 +305,10 @@
 .stagger > .space-y-5 > :nth-child(7) { --stagger: 7; }
 .stagger > .space-y-5 > :nth-child(8) { --stagger: 8; }
 .stagger > .space-y-5 > :nth-child(n + 9) { --stagger: 9; }
+/* While a dashboard panel is dragged: no text selection, grabbing cursor everywhere. */
+html.dragging-panel, html.dragging-panel * { cursor: grabbing !important; user-select: none !important; }
+/* A lifted panel may hang past the window edge: no sideways scrollbar while it does. */
+html.dragging-panel { overflow-x: clip; }
 
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
 
