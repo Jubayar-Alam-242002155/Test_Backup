@@ -172,13 +172,13 @@ export const jobs = mysqlTable('jobs', {
   index('jobs_source_cred_idx').on(t.sourceCredentialId),
   index('jobs_destination_cred_idx').on(t.destinationCredentialId),
   check('jobs_name_len', sql`CHAR_LENGTH(${t.name}) BETWEEN 1 AND 100`),
-  check('jobs_source_ref_prefix', sql`${t.sourceRefPrefix} = 'refs/heads/' OR REGEXP_LIKE(${t.sourceRefPrefix}, '^refs/remotes/[A-Za-z0-9._-]+/$', 'c')`),
+  check('jobs_source_ref_prefix', sql`${t.sourceRefPrefix} = 'refs/heads/' OR ${t.sourceRefPrefix} REGEXP '^refs/remotes/[A-Za-z0-9._-]+/$'`),
   check('jobs_ownership', inList(t.destinationOwnership, ['owned', 'shared'])),
   check('jobs_authorized_by', sql`CHAR_LENGTH(TRIM(${t.authorizedBy})) > 0`),
   check('jobs_schedule_shape', sql`
     (${t.scheduleKind} = 'interval' AND ${t.scheduleIntervalMinutes} >= 15
        AND ${t.scheduleTime} IS NULL AND ${t.scheduleCron} IS NULL)
-    OR (${t.scheduleKind} = 'daily' AND REGEXP_LIKE(${t.scheduleTime}, '^[0-2][0-9]:[0-5][0-9]$')
+    OR (${t.scheduleKind} = 'daily' AND ${t.scheduleTime} REGEXP '^[0-2][0-9]:[0-5][0-9]$'
        AND ${t.scheduleTz} IS NOT NULL AND ${t.scheduleIntervalMinutes} IS NULL AND ${t.scheduleCron} IS NULL)
     OR (${t.scheduleKind} = 'cron' AND ${t.scheduleCron} IS NOT NULL
        AND ${t.scheduleTz} IS NOT NULL AND ${t.scheduleIntervalMinutes} IS NULL AND ${t.scheduleTime} IS NULL)`),

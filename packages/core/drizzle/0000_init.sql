@@ -79,13 +79,13 @@ CREATE TABLE `jobs` (
 	`updated_at` datetime(3) NOT NULL,
 	CONSTRAINT `jobs_id` PRIMARY KEY(`id`),
 	CONSTRAINT `jobs_name_len` CHECK(CHAR_LENGTH(`jobs`.`name`) BETWEEN 1 AND 100),
-	CONSTRAINT `jobs_source_ref_prefix` CHECK(`jobs`.`source_ref_prefix` = 'refs/heads/' OR REGEXP_LIKE(`jobs`.`source_ref_prefix`, '^refs/remotes/[A-Za-z0-9._-]+/$', 'c')),
+	CONSTRAINT `jobs_source_ref_prefix` CHECK(`jobs`.`source_ref_prefix` = 'refs/heads/' OR `jobs`.`source_ref_prefix` REGEXP '^refs/remotes/[A-Za-z0-9._-]+/$'),
 	CONSTRAINT `jobs_ownership` CHECK(`jobs`.`destination_ownership` IN ('owned', 'shared')),
 	CONSTRAINT `jobs_authorized_by` CHECK(CHAR_LENGTH(TRIM(`jobs`.`authorized_by`)) > 0),
 	CONSTRAINT `jobs_schedule_shape` CHECK(
     (`jobs`.`schedule_kind` = 'interval' AND `jobs`.`schedule_interval_minutes` >= 15
        AND `jobs`.`schedule_time` IS NULL AND `jobs`.`schedule_cron` IS NULL)
-    OR (`jobs`.`schedule_kind` = 'daily' AND REGEXP_LIKE(`jobs`.`schedule_time`, '^[0-2][0-9]:[0-5][0-9]$')
+    OR (`jobs`.`schedule_kind` = 'daily' AND `jobs`.`schedule_time` REGEXP '^[0-2][0-9]:[0-5][0-9]$'
        AND `jobs`.`schedule_tz` IS NOT NULL AND `jobs`.`schedule_interval_minutes` IS NULL AND `jobs`.`schedule_cron` IS NULL)
     OR (`jobs`.`schedule_kind` = 'cron' AND `jobs`.`schedule_cron` IS NOT NULL
        AND `jobs`.`schedule_tz` IS NOT NULL AND `jobs`.`schedule_interval_minutes` IS NULL AND `jobs`.`schedule_time` IS NULL))
