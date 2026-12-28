@@ -34,6 +34,14 @@ const NAV: { section: string; items: NavItem[] }[] = [
   },
 ];
 
+/** Phone tab bar: the pages people open every day. Everything else is under More (the drawer). */
+const TABS: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+  { to: '/', label: 'Overview', icon: 'overview', end: true },
+  { to: '/jobs', label: 'Repos', icon: 'repo' },
+  { to: '/jobs/new', label: 'New', icon: 'plus' },
+  { to: '/runs', label: 'History', icon: 'history' },
+];
+
 /** Section and page name for the top bar breadcrumb and the document title. */
 function routeMeta(path: string): { section: string; page: string } {
   if (path === '/jobs/new') return { section: 'Repositories', page: 'New backup' };
@@ -102,27 +110,28 @@ export function Layout() {
       <MobileDrawer open={drawer} onClose={() => setDrawer(false)} problems={problems} worker={worker} />
 
       <div className={cn('flex min-h-dvh flex-col transition-[padding] duration-200', collapsed ? 'lg:pl-16' : 'lg:pl-[232px]')}>
-        <header className="glass-bar z-sticky sticky top-0 flex h-15 shrink-0 items-center gap-2 border-b border-line px-3 sm:px-5 lg:px-7">
-          <IconButton icon="menu" label="Open navigation" className="lg:hidden" onClick={() => setDrawer(true)} />
-          <div className="lg:hidden"><Brand compact /></div>
-          <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-sm sm:flex lg:ml-0 ml-1">
+        <header className="glass-bar z-sticky sticky top-0 flex h-15 shrink-0 items-center gap-2 border-b border-line pl-[max(1rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:px-5 lg:px-7">
+          <IconButton icon="menu" label="Open navigation" className="max-md:hidden lg:hidden" onClick={() => setDrawer(true)} />
+          <div className="max-md:hidden lg:hidden"><Brand compact /></div>
+          <div className="md:hidden"><Brand /></div>
+          <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-sm md:flex lg:ml-0 ml-1">
             <span className="text-muted">{meta.section}</span>
             <Icon name="chevronRight" className="h-3.5 w-3.5 text-subtle" />
             <span className="truncate font-semibold text-fg" aria-current="page">{meta.page}</span>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
             {location.pathname !== '/jobs/new' && (
-              <span className="hidden sm:block"><Button size="sm" onClick={() => navigate('/jobs/new')}><Icon name="plus" className="h-3.5 w-3.5" />New backup</Button></span>
+              <span className="hidden md:block"><Button size="sm" onClick={() => navigate('/jobs/new')}><Icon name="plus" className="h-3.5 w-3.5" />New backup</Button></span>
             )}
             <Menu
               label="Theme"
-              triggerClassName="h-9 w-9 rounded-lg text-muted hover:bg-hover-strong hover:text-fg"
+              triggerClassName="h-9 w-9 touch:h-11 touch:w-11 rounded-lg text-muted hover:bg-hover-strong hover:text-fg"
               trigger={<Icon name={THEME_ICON[pref]} className="h-4 w-4" />}
               items={(['system', 'light', 'dark'] as const).map((t) => ({ label: t === 'system' ? 'System' : t === 'light' ? 'Light' : 'Dark', icon: THEME_ICON[t], checked: pref === t, onSelect: () => setPref(t) }))}
             />
             <Menu
               label="Account"
-              triggerClassName="h-9 gap-2 rounded-lg pl-1 pr-1.5 text-sm text-fg hover:bg-hover-strong"
+              triggerClassName="h-9 touch:h-11 touch:min-w-11 gap-2 rounded-lg pl-1 pr-1.5 text-sm text-fg hover:bg-hover-strong"
               trigger={<>
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold uppercase text-accent-text" aria-hidden>{username.slice(0, 1) || '?'}</span>
                 <span className="hidden max-w-32 truncate md:inline">{username}</span>
@@ -138,11 +147,42 @@ export function Layout() {
             />
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 outline-none sm:px-7 sm:py-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1600px] flex-1 pb-[calc(var(--tabbar)+1.5rem)] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-5 outline-none sm:px-7 sm:pt-8 md:pb-8">
           <AnimatedOutlet />
         </main>
       </div>
+      <TabBar problems={problems} moreActive={drawer} onMore={() => setDrawer(true)} />
     </div>
+  );
+}
+
+/** Phone navigation, within thumb reach. Hidden from the md breakpoint up. */
+function TabBar({ problems, moreActive, onMore }: { problems: number; moreActive: boolean; onMore: () => void }) {
+  const { pathname } = useLocation();
+  const current = TABS.find((t) => (t.end || t.to === '/jobs/new' ? pathname === t.to : pathname !== '/jobs/new' && pathname.startsWith(t.to)))?.to;
+  const item = 'relative flex h-16 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] transition-colors';
+  return (
+    <nav aria-label="Quick navigation" className="glass-strong z-sidebar fixed inset-x-0 bottom-0 flex rounded-none border-0! border-t! border-line! pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] shadow-none! md:hidden">
+      {TABS.map((t) => {
+        const on = t.to === current;
+        return (
+          <Link key={t.to} to={t.to} aria-current={on ? 'page' : undefined} aria-label={t.to === '/jobs/new' ? 'New backup' : undefined}
+            className={cn(item, on ? 'font-semibold text-accent-text' : 'font-medium text-muted')}>
+            <span className={cn('relative flex h-7 w-12 items-center justify-center rounded-full transition-colors', t.to === '/jobs/new' ? 'bg-accent text-accent-fg' : on && 'bg-accent-soft')}>
+              <Icon name={t.icon} className="h-5 w-5" />
+              {t.to === '/jobs' && problems > 0 && (
+                <span className="absolute -top-1 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#c45151] px-1 text-[10px] font-bold tabular-nums text-white" aria-label={`${problems} need attention`}>{problems}</span>
+              )}
+            </span>
+            {t.label}
+          </Link>
+        );
+      })}
+      <button type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={moreActive} onClick={onMore} className={cn(item, !current ? 'font-semibold text-accent-text' : 'font-medium text-muted')}>
+        <span className={cn('flex h-7 w-12 items-center justify-center rounded-full', !current && 'bg-accent-soft')}><Icon name="menu" className="h-5 w-5" /></span>
+        More
+      </button>
+    </nav>
   );
 }
 
@@ -171,7 +211,7 @@ function AnimatedOutlet() {
 
 function Brand({ compact }: { compact?: boolean }) {
   return (
-    <Link to="/" className="flex items-center gap-2.5 rounded-lg" aria-label="GitVault overview">
+    <Link to="/" className="tap flex items-center gap-2.5 rounded-lg" aria-label="GitVault overview">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-accent text-accent-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_4px_12px_-4px_color-mix(in_srgb,var(--accent)_70%,transparent)]">
         <Icon name="vault" className="h-[18px] w-[18px]" />
       </span>
@@ -205,7 +245,7 @@ function SidebarNav({ collapsed, problems }: { collapsed?: boolean; problems: nu
                     aria-label={collapsed ? n.label : undefined}
                     className={({ isActive: on }) => {
                       return cn(
-                        'group relative flex h-9 items-center gap-2.5 rounded-[10px] text-[13.5px] transition-colors duration-200',
+                        'group relative flex h-9 touch:h-12 touch:text-[15px] items-center gap-2.5 rounded-[10px] text-[13.5px] transition-colors duration-200',
                         collapsed ? 'justify-center' : 'px-2.5',
                         on ? 'font-semibold text-fg' : 'font-medium text-muted hover:bg-hover hover:text-fg',
                       );
@@ -267,11 +307,12 @@ function MobileDrawer({ open, onClose, problems, worker }: { open: boolean; onCl
       ref={ref}
       aria-label="Navigation"
       onClose={onClose}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      // Backdrop, or any link: choosing the page you are already on must close the drawer too.
+      onClick={(e) => { if (e.target === e.currentTarget || (e.target as Element).closest('a')) onClose(); }}
       className="m-0 h-dvh max-h-none w-[min(288px,85vw)] max-w-none bg-transparent p-0 open:flex lg:hidden"
     >
       {open && (
-        <div className="glass-strong animate-sheet-in flex h-full w-full flex-col rounded-r-[20px] text-fg">
+        <div className="glass-strong animate-sheet-in flex h-full w-full flex-col rounded-r-[20px] pb-[env(safe-area-inset-bottom)] text-fg">
           <div className="flex h-15 shrink-0 items-center justify-between border-b border-line px-4">
             <Brand />
             <IconButton icon="close" label="Close navigation" size="sm" onClick={onClose} />

@@ -135,7 +135,7 @@ export function GitDestinationPicker({ value, onChange }: { value: GitDestinatio
           <Alert kind="info">Your git login can reach <b className="font-mono">{value.checked.name}</b> · {value.checked.branches.length === 0 ? 'empty repository' : `${value.checked.branches.length} branch(es)`}.</Alert>
           <div className="space-y-2">
             <p className="text-sm font-medium">Is this repository yours?</p>
-            <div className="flex flex-wrap gap-4 text-sm">
+            <div className="flex flex-wrap gap-x-4 gap-y-3 text-sm touch:gap-y-0">
               <Check type="radio" name="dest-ownership" checked={value.ownership === 'owned'} onChange={() => onChange({ ...value, ownership: 'owned' })} label={<>Yes, it's mine <Badge tone="success">owned</Badge></>} />
               <Check type="radio" name="dest-ownership" checked={value.ownership === 'shared'} onChange={() => onChange({ ...value, ownership: 'shared' })} label={<>No, I'm a collaborator <Badge tone="info">shared</Badge></>} />
             </div>

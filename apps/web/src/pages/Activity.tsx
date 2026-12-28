@@ -58,7 +58,20 @@ function AuditLog() {
       {q.isPending ? <SkeletonRows rows={6} /> : q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} />
         : items.length === 0 ? <Empty title={search ? 'No entries match' : 'No entries yet'} icon="search" compact />
         : (
-          <DataTable label="Audit log" minWidth={760} columns={[
+          <>
+          <ul className="divide-y divide-line md:hidden" aria-label="Audit log">
+            {items.map((a) => (
+              <li key={a.id} className="space-y-1 px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 break-all font-mono text-[13px] font-medium text-fg">{a.action}</span>
+                  <span className="shrink-0 text-xs text-muted" title={dateTime(a.at)}>{relativeTime(a.at)}</span>
+                </div>
+                <p className="text-[13px] text-muted">{[a.targetType && `${a.targetType} #${a.targetId}`, a.ip].filter(Boolean).join(' · ') || '—'}</p>
+                {a.details && <p className="line-clamp-3 break-all font-mono text-[12px] text-muted">{JSON.stringify(a.details)}</p>}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block"><DataTable label="Audit log" minWidth={760} columns={[
             { label: 'When', width: '200px' }, { label: 'Action', width: '24%' }, { label: 'Target', width: '120px' }, { label: 'IP', width: '120px' }, { label: 'Details', width: '40%' },
           ]}>
             {items.map((a) => {
@@ -73,7 +86,8 @@ function AuditLog() {
                 </tr>
               );
             })}
-          </DataTable>
+          </DataTable></div>
+          </>
         )}
     </Card>
   );

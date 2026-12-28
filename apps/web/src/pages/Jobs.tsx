@@ -36,7 +36,6 @@ export function JobsPage() {
       <PageHeader
         title="Repositories"
         description="Each backup job copies selected branches of one repository, with full history, to a destination you control."
-        actions={<LinkButton to="/jobs/new" className="sm:hidden"><Icon name="plus" className="h-4 w-4" />New backup</LinkButton>}
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchInput value={search} onChange={setSearch} placeholder="Search name, path, URL or branch" label="Search jobs" className="w-full sm:w-80" />
@@ -51,7 +50,7 @@ export function JobsPage() {
             { value: 'paused', label: 'Paused', count: count('paused') },
           ]}
         />
-        <div className="ml-auto"><Check checked={archived} onChange={setArchived} label="Show archived" /></div>
+        <div className="ml-auto max-md:-my-2 max-md:ml-0"><Check checked={archived} onChange={setArchived} label="Show archived" /></div>
       </div>
       <Card flush
         title={<span className="flex items-center gap-2">{archived ? 'All repositories' : 'Active repositories'}{q.data && <span className="text-[13px] font-normal tabular-nums text-muted">{filtered ? `${shown.length} of ${all.length}` : all.length}</span>}</span>}>

@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import type { JobSummary } from '@gitvault/contracts';
 import { api, errorMessage } from '../lib/api';
-import { cn } from '../lib/cn';
 import { dateTime, describeSchedule, relativeTime, WARNING_TEXT } from '../lib/format';
 import { DeleteJobModal } from './DeleteJobModal';
 import { Icon, type IconName } from './icons';
+import { Menu } from './menu';
 import { repoStatus, RepoStatusBadge } from './status';
 import { useToast } from './toast';
 import { Badge, Button, DataTable, PathText, Td } from './ui';
@@ -68,6 +68,31 @@ function RowActions({ j, onDelete, runNow }: { j: JobSummary; onDelete: () => vo
         <Link to={`/jobs/${j.ref}?edit=1`} className={iconLink} aria-label={`Edit ${j.name}`} title="Edit"><Icon name="edit" /></Link>
       )}
       <button type="button" className={iconDanger} aria-label={`Delete ${j.name}`} title="Delete" onClick={onDelete}><Icon name="trash" /></button>
+    </div>
+  );
+}
+
+/** Phone card actions: one big Run button; edit and delete are in the menu, away from accidental taps. */
+function CardActions({ j, onDelete, runNow }: { j: JobSummary; onDelete: () => void; runNow: ReturnType<typeof useRunNow> }) {
+  const navigate = useNavigate();
+  const active = j.lastRun?.state === 'queued' || j.lastRun?.state === 'running';
+  const pending = runNow.isPending && runNow.variables === j.id;
+  return (
+    <div className="relative z-[1] mt-3 flex gap-2">
+      {!j.archived && (
+        <Button variant="secondary" className="flex-1" disabled={!j.enabled || active} loading={pending} aria-label={`Run backup now for ${j.name}`} onClick={() => runNow.mutate(j.id)}>
+          {!pending && <Icon name="play" className="h-3.5 w-3.5" />}{!j.enabled ? 'Paused' : active ? 'Backing up…' : 'Run now'}
+        </Button>
+      )}
+      <span className="ml-auto inline-flex">
+        <Menu label={`More actions for ${j.name}`} triggerClassName="h-11 w-11 rounded-lg border border-line-strong bg-surface text-muted" trigger={<Icon name="more" className="h-4 w-4" />}
+          items={[
+            { label: 'View details', icon: 'view', onSelect: () => navigate(`/jobs/${j.ref}`) },
+            ...(!j.archived ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => navigate(`/jobs/${j.ref}?edit=1`) }] : []),
+            'separator',
+            { label: 'Delete', icon: 'trash', danger: true, onSelect: onDelete },
+          ]} />
+      </span>
     </div>
   );
 }
@@ -134,25 +159,27 @@ export function JobTable({ jobs, compact }: { jobs: JobSummary[]; compact?: bool
 
       <ul className="divide-y divide-line md:hidden" aria-label="Repositories">
         {jobs.map((j) => (
-          <li key={j.id} className="space-y-2.5 px-4 py-3.5">
+          // The whole card opens the repository (stretched link); the buttons sit above that link.
+          <li key={j.id} className="relative px-4 py-4 transition-colors active:bg-hover">
             <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Link to={`/jobs/${j.ref}`} className="min-w-0 truncate font-semibold text-fg hover:underline">{j.name}</Link>
-                  <Warnings j={j} />
-                </div>
-                <p className="mt-0.5 text-xs text-muted">{j.lastSuccessAt ? `Backed up ${relativeTime(j.lastSuccessAt)}` : 'Never backed up'} · {j.branchCount} branch{j.branchCount === 1 ? '' : 'es'}</p>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Link to={`/jobs/${j.ref}`} className="min-w-0 truncate text-[15px] font-semibold text-fg after:absolute after:inset-0">{j.name}</Link>
+                <Warnings j={j} />
               </div>
               <RepoStatusBadge status={repoStatus(j)} className="shrink-0" />
             </div>
-            <div className="space-y-1 rounded-lg bg-sunken px-2.5 py-2">
-              <PathText value={j.source.fullName} label="source path" strong />
+            <p className="mt-1 text-[13px] text-muted">
+              {j.lastSuccessAt ? `Backed up ${relativeTime(j.lastSuccessAt)}` : 'Never backed up'}
+              {j.archived ? ' · Archived' : !j.enabled ? ' · Paused' : j.nextRunAt ? ` · Next ${relativeTime(j.nextRunAt)}` : ''}
+            </p>
+            <div className="mt-2.5 space-y-1 rounded-lg bg-sunken px-3 py-2.5">
+              <PathText value={j.source.fullName} strong copy={false} />
               <div className="flex min-w-0 items-center gap-1.5">
                 <Icon name="arrowRight" className="h-3 w-3 shrink-0 text-subtle" />
-                <PathText value={j.destination.fullName} label="destination" />
+                <PathText value={j.destination.fullName} copy={false} />
               </div>
             </div>
-            <div className={cn('flex justify-end')}><RowActions j={j} runNow={runNow} onDelete={() => setDeleting(j)} /></div>
+            <CardActions j={j} runNow={runNow} onDelete={() => setDeleting(j)} />
           </li>
         ))}
       </ul>

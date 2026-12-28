@@ -333,7 +333,7 @@ export function DashboardGrid({ widgets, defaultLayout, storageKey }: { widgets:
                   title="Drag to move"
                   onPointerDown={(e) => { e.stopPropagation(); startDrag(e, id, true); }}
                   onKeyDown={(e) => onHandleKey(e, id)}
-                  className={cn('absolute left-1/2 top-0 z-10 flex h-5 w-14 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-b-lg transition-opacity duration-200',
+                  className={cn('absolute left-1/2 top-0 z-10 flex h-5 w-14 max-md:hidden -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-b-lg transition-opacity duration-200',
                     'opacity-0 group-hover/widget:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-70', lifted && 'cursor-grabbing opacity-100')}
                 >
                   <span className="h-1 w-8 rounded-full bg-line-strong transition-colors group-hover/widget:bg-subtle" />

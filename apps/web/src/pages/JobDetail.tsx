@@ -229,7 +229,7 @@ export function JobDetailPage() {
                 <Button variant="secondary" onClick={() => setEditing(true)}><Icon name="edit" className="h-4 w-4" />Edit</Button>
               </>
             )}
-            <Menu label="More actions" triggerClassName="h-9 w-9 rounded-lg border border-line-strong bg-surface text-muted shadow-sm backdrop-blur-md hover:bg-hover-strong hover:text-fg" trigger={<Icon name="more" className="h-4 w-4" />}
+            <Menu label="More actions" triggerClassName="h-9 w-9 touch:h-11 touch:w-11 rounded-lg border border-line-strong bg-surface text-muted shadow-sm backdrop-blur-md hover:bg-hover-strong hover:text-fg" trigger={<Icon name="more" className="h-4 w-4" />}
               items={[
                 ...(!j.archived ? [
                   { label: j.enabled ? 'Pause scheduled backups' : 'Resume scheduled backups', icon: j.enabled ? 'pause' as const : 'play' as const, disabled: toggle.isPending, onSelect: () => toggle.mutate(!j.enabled) },
@@ -268,7 +268,19 @@ export function JobDetailPage() {
 
         <div className="grid items-start gap-5 xl:grid-cols-3">
           <Card flush title="Branches" description={`${j.mappings.length} branch${j.mappings.length === 1 ? '' : 'es'}, fast-forward only`} className="xl:col-span-2">
-            <Table head={['Source', 'Destination', 'Status', 'Last backed up']}>
+            <ul className="divide-y divide-line md:hidden" aria-label="Branches">
+              {j.mappings.map((m) => (
+                <li key={m.source} className="space-y-1.5 px-4 py-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 break-all font-mono text-[13px] font-medium text-fg">{m.source}</span>
+                    <Badge className="shrink-0" tone={MAPPING_STATUS[m.status].tone} icon={MAPPING_STATUS[m.status].icon}>{MAPPING_STATUS[m.status].label}</Badge>
+                  </div>
+                  {m.destination !== m.source && <p className="flex items-center gap-1.5 text-muted"><Icon name="arrowRight" className="h-3 w-3 shrink-0 text-subtle" /><span className="min-w-0 break-all font-mono text-[12.5px]">{m.destination}</span></p>}
+                  <p className="text-[13px] text-muted">{m.lastBackedUpSha ? <><code className="text-[12.5px] text-fg">{shortSha(m.lastBackedUpSha)}</code> · {relativeTime(m.lastBackedUpAt)}</> : 'Not backed up yet'}</p>
+                </li>
+              ))}
+            </ul>
+            <Table className="hidden md:block" head={['Source', 'Destination', 'Status', 'Last backed up']}>
               {j.mappings.map((m) => (
                 <tr key={m.source}>
                   <Td className="max-w-[16rem]"><span className="block truncate font-mono text-[12.5px] text-fg" title={m.source}>{m.source}</span></Td>
@@ -296,7 +308,7 @@ export function JobDetailPage() {
 
         <Card flush
           title={<Tabs idBase="job" label="Job history" value={tab} onChange={setTab} tabs={[{ value: 'runs', label: 'Recent runs' }, { value: 'restore', label: 'Restore' }]} />}
-          actions={tab === 'runs' && <Link to="/runs" className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">All history<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
+          actions={tab === 'runs' && <Link to="/runs" className="tap inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">All history<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
           <div id="job-panel" role="tabpanel" aria-labelledby={`job-tab-${tab}`} className={tab === 'restore' ? 'p-4 sm:p-5' : ''}>
             {tab === 'runs' ? (
               runs.isPending ? <SkeletonRows rows={3} /> : runs.isError ? <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />

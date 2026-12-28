@@ -2,6 +2,10 @@
 
 /* Dark mode follows the `dark` class on <html> (set by public/theme-init.js and lib/theme.ts). */
 @custom-variant dark (&:where(.dark, .dark *));
+/* Phones and other touch screens: finger-sized controls (44px) and 16px inputs (iOS zooms in on smaller ones). */
+@custom-variant touch {
+  @media (width < 48rem), (pointer: coarse) { @slot; }
+}
 
 /*
  * GitVault design tokens.
@@ -169,6 +173,10 @@
 }
 
 /* Layering scale (see the design brief): use these instead of ad-hoc z-index values. */
+/* Phones: height of the bottom tab bar (0 from the md breakpoint up), including the home-indicator area. */
+:root { --tabbar: calc(4rem + env(safe-area-inset-bottom)); }
+@media (width >= 48rem) { :root { --tabbar: 0px; } }
+
 @utility z-sticky { z-index: 10; }
 @utility z-sidebar { z-index: 20; }
 @utility z-dropdown { z-index: 110; }
@@ -206,6 +214,13 @@
   box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
   backdrop-filter: blur(20px) saturate(160%);
+}
+/* Small inline links and icons: on touch screens the tappable area is larger than what is drawn. */
+@utility tap {
+  @media (width < 48rem), (pointer: coarse) {
+    position: relative;
+    &::after { content: ""; position: absolute; inset: -11px -8px; }
+  }
 }
 /* Without blur support, or when the OS asks for less transparency, panels become solid. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -278,6 +293,7 @@
 /* Entry animations (opacity/transform only). */
 @keyframes modal-in { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
 @keyframes sheet-in { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes sheet-up { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -314,6 +330,8 @@ html.dragging-panel { overflow-x: clip; }
 
 .animate-modal-in { animation: modal-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .animate-sheet-in { animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* Phones: dialogs are bottom sheets, so they rise from the bottom edge. */
+@media (width < 40rem) { .animate-modal-in { animation: sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1); } }
 .animate-pop-in { animation: pop-in 140ms ease-out; transform-origin: top right; }
 .animate-toast-in { animation: toast-in 200ms ease-out; }
 dialog[open]::backdrop { animation: fade-in 180ms ease-out; }

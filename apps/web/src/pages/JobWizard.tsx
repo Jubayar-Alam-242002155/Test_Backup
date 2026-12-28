@@ -24,6 +24,8 @@ export function JobWizardPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [step, setStep] = useState(0);
+  // A new step starts at its top, not wherever the previous (longer) one was scrolled to.
+  const goTo = (s: number) => { setStep(s); window.scrollTo(0, 0); };
   const [source, setSource] = useState<Side>({ credentialId: null, repo: null });
   const [dest, setDest] = useState<Side>({ credentialId: null, repo: null });
   const [sourceKind, setSourceKind] = useState<'local' | 'github'>('local');
@@ -121,15 +123,20 @@ export function JobWizardPage() {
         back={{ to: '/jobs', label: 'Repositories' }}
         title="New backup"
         description="A one-way, fast-forward-only copy of selected branches, with full history."
-        actions={<LinkButton to="/jobs" variant="ghost">Cancel</LinkButton>}
+        actions={<span className="max-md:hidden"><LinkButton to="/jobs" variant="ghost">Cancel</LinkButton></span>}
       />
-      <nav aria-label="Progress" className="mb-5">
-        <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
+      <nav aria-label="Progress" className="mb-5 max-md:mb-4">
+        {/* Phones: one line and a progress bar instead of four wrapping steps. */}
+        <div className="md:hidden">
+          <p className="flex items-baseline justify-between gap-3 text-sm"><span className="font-semibold text-fg">{STEPS[step]}</span><span className="text-[13px] tabular-nums text-muted">Step {step + 1} of {STEPS.length}</span></p>
+          <div className="mt-2 flex gap-1.5" aria-hidden>{STEPS.map((s, i) => <span key={s} className={cn('h-1.5 flex-1 rounded-full transition-colors duration-300', i <= step ? 'bg-accent' : 'bg-line-strong')} />)}</div>
+        </div>
+        <ol className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-2">
           {STEPS.map((s, i) => {
             const done = i < step;
             return (
               <li key={s} className="flex items-center gap-2">
-                <button type="button" disabled={i > step} onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined}
+                <button type="button" disabled={i > step} onClick={() => goTo(i)} aria-current={i === step ? 'step' : undefined}
                   className={cn('flex h-8 cursor-pointer items-center gap-2 rounded-lg pl-1.5 pr-2.5 text-[13px] transition-colors disabled:cursor-default',
                     i === step ? 'glass font-semibold text-fg' : done ? 'text-fg hover:bg-hover-strong' : 'text-muted')}>
                   <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums',
@@ -223,10 +230,10 @@ export function JobWizardPage() {
         )}
         {saveError && <div className="mt-5"><Alert kind="error" title="Could not create the job">{saveError}</Alert></div>}
 
-        <div className="-mx-4 -mb-4 mt-6 flex justify-between rounded-b-card border-t border-line bg-elevated px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
-          <Button variant="secondary" disabled={step === 0} onClick={() => setStep(step - 1)}><Icon name="chevronLeft" className="h-4 w-4" />Back</Button>
+        <div className="-mx-4 -mb-4 mt-6 flex justify-between gap-2 rounded-b-card border-t border-line bg-elevated px-4 py-3 max-md:sticky max-md:bottom-[var(--tabbar)] max-md:z-sticky max-md:bg-[var(--glass-strong)] max-md:backdrop-blur-xl max-md:[&>button:last-child]:flex-1 sm:-mx-5 sm:-mb-5 sm:px-5">
+          <Button variant="secondary" disabled={step === 0} onClick={() => goTo(step - 1)}><Icon name="chevronLeft" className="h-4 w-4" />Back</Button>
           {step < 3 ? (
-            <Button disabled={!canNext} onClick={() => setStep(step + 1)}>Next<Icon name="chevronRight" className="h-4 w-4" /></Button>
+            <Button disabled={!canNext} onClick={() => goTo(step + 1)}>Next<Icon name="chevronRight" className="h-4 w-4" /></Button>
           ) : (
             <Button loading={saving} disabled={!v?.valid || validation.isFetching} onClick={() => void save()}>Create job</Button>
           )}

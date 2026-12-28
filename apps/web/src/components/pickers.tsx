@@ -75,10 +75,10 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
                 aria-selected={value === r.githubId}
                 disabled={!!blocked}
                 onClick={() => onChange(r)}
-                className={cn('flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                className={cn('flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-left text-sm touch:py-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   value === r.githubId ? 'bg-accent-soft' : 'hover:bg-hover')}
               >
-                <span className="flex min-w-0 items-center gap-2">{value === r.githubId && <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-accent-text" />}<span className="min-w-0 truncate font-mono text-[13px] text-fg">{r.fullName}</span></span>
+                <span className="flex min-w-0 max-w-full items-center gap-2">{value === r.githubId && <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-accent-text" />}<span className="min-w-0 truncate font-mono text-[13px] text-fg">{r.fullName}</span></span>
                 <span className="flex shrink-0 gap-1">
                   {blocked && <Badge>{blocked}</Badge>}
                   <Badge tone={r.visibility === 'public' ? 'warning' : 'neutral'}>{r.visibility}</Badge>
@@ -90,7 +90,7 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
         })}
       </ul>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted hover:text-fg">Not in the list? Paste its GitHub URL</summary>
+        <summary className="cursor-pointer touch:py-2.5 text-muted hover:text-fg">Not in the list? Paste its GitHub URL</summary>
         <div className="mt-2 flex gap-2">
           <Input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
           <Button variant="secondary" loading={resolving} disabled={!url.trim()} onClick={() => void resolve()}>Find</Button>
@@ -143,16 +143,16 @@ export function BranchPicker({ credentialId, githubId, branches, ownership, valu
           const idx = value.findIndex((x) => x.source === b.name);
           return (
             <div key={b.name} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm transition-colors', m ? 'bg-accent-soft/60' : 'hover:bg-hover')}>
-              <label className={cn('flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5', !b.selectable && 'cursor-not-allowed opacity-50')}>
-                <input type="checkbox" className="h-4 w-4 shrink-0" checked={!!m} disabled={!b.selectable && !m} onChange={() => toggle(b.name)} />
+              <label className={cn('flex min-h-8 min-w-0 flex-1 touch:min-h-11 max-sm:basis-full cursor-pointer items-center gap-2.5', !b.selectable && 'cursor-not-allowed opacity-50')}>
+                <input type="checkbox" className="h-4 w-4 shrink-0 touch:h-5 touch:w-5" checked={!!m} disabled={!b.selectable && !m} onChange={() => toggle(b.name)} />
                 <span className="truncate font-mono text-[13px] text-fg" title={b.name}>{b.name}</span>
                 {b.isDefault && <Badge tone="info">default</Badge>}
                 {b.reason && <span className="text-xs text-muted">{b.reason}</span>}
               </label>
               {m && (
-                <div className="flex items-center gap-2">
-                  <Icon name="arrowRight" className="h-3.5 w-3.5 text-subtle" />
-                  <Input className="h-8 w-48 font-mono sm:w-56" value={m.destination} onChange={(e) => setDest(b.name, e.target.value)} aria-label={`Destination for ${b.name}`} aria-invalid={idx >= 0 && !!issues?.[idx]} />
+                <div className="flex items-center gap-2 max-sm:mb-1 max-sm:w-full">
+                  <Icon name="arrowRight" className="h-3.5 w-3.5 shrink-0 text-subtle" />
+                  <Input className="h-8 w-48 font-mono max-sm:flex-1 sm:w-56" value={m.destination} onChange={(e) => setDest(b.name, e.target.value)} aria-label={`Destination for ${b.name}`} aria-invalid={idx >= 0 && !!issues?.[idx]} />
                 </div>
               )}
               {idx >= 0 && issues?.[idx] && <p className="w-full pl-6.5 text-xs text-danger-text" role="alert">{issues[idx]}</p>}

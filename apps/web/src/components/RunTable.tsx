@@ -51,14 +51,14 @@ export function RunTable({ runs, showJob = true }: { runs: RunSummary[]; showJob
         {runs.map((r) => {
           const res = result(r);
           return (
-            <li key={r.id} className="space-y-1.5 px-4 py-3">
+            <li key={r.id} className="relative space-y-1.5 px-4 py-3.5 transition-colors active:bg-hover">
               <div className="flex items-center justify-between gap-3">
-                <Link to={`/runs/${r.ref}`} className="min-w-0 truncate text-sm font-semibold text-fg hover:underline">
+                <Link to={`/runs/${r.ref}`} className="min-w-0 truncate text-[15px] font-semibold text-fg after:absolute after:inset-0">
                   <span className="font-mono text-accent-text">#{r.id}</span>{showJob && <> · {r.jobName}</>}
                 </Link>
                 <RunStateBadge state={r.state} />
               </div>
-              <p className="text-xs text-muted">{TRIGGER_TEXT[r.trigger]} · {relativeTime(r.startedAt ?? r.queuedAt)} · {duration(r.durationMs)}</p>
+              <p className="text-[13px] text-muted">{TRIGGER_TEXT[r.trigger]} · {relativeTime(r.startedAt ?? r.queuedAt)} · {duration(r.durationMs)}</p>
               {res.text !== '—' && <p className={res.error ? 'line-clamp-2 text-[13px] text-danger-text' : 'text-[13px] text-muted'}>{res.text}</p>}
             </li>
           );

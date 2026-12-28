@@ -29,7 +29,7 @@ function RecentActivity({ runs }: { runs: RunSummary[] }) {
     <ul className="divide-y divide-line">
       {runs.map((r) => (
         <li key={r.id}>
-          <Link to={`/runs/${r.ref}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover sm:px-5">
+          <Link to={`/runs/${r.ref}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover touch:py-3 sm:px-5">
             <RunStateIcon state={r.state} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-fg">{r.jobName}</p>
@@ -79,7 +79,7 @@ function Upcoming({ jobs }: { jobs: JobSummary[] }) {
     <ol className="divide-y divide-line">
       {next.map((j, i) => (
         <li key={j.id}>
-          <Link to={`/jobs/${j.ref}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover sm:px-5">
+          <Link to={`/jobs/${j.ref}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover touch:py-3 sm:px-5">
             <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-xs font-bold tabular-nums',
               i === 0 ? 'bg-accent text-accent-fg' : 'bg-sunken text-muted')}>{i + 1}</span>
             <div className="min-w-0 flex-1">
@@ -130,7 +130,6 @@ export function DashboardPage() {
       <PageHeader
         title="Overview"
         description="Are your backups safe right now? Live status of every repository GitVault protects."
-        actions={<LinkButton to="/jobs/new" className="sm:hidden"><Icon name="plus" className="h-4 w-4" />New backup</LinkButton>}
       />
 
       {d && d.banners.length > 0 && (
@@ -148,7 +147,7 @@ export function DashboardPage() {
         { id: 'kpis', title: 'Key figures', weight: 4, minWidth: 640, node: (
       <Card flush className="overflow-hidden">
         {!d || !stats ? <div className="grid grid-cols-2 gap-4 p-5 lg:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="space-y-2"><div className="skeleton h-3 w-24 rounded" /><div className="skeleton h-5 w-16 rounded" /></div>)}</div> : (
-          <div className="hairline-grid grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4">
+          <div className="hairline-grid grid grid-cols-2 lg:grid-cols-4">
             <Metric
               icon="activity"
               label="System health"
@@ -198,7 +197,7 @@ export function DashboardPage() {
         ) },
         { id: 'activity', title: 'Recent backup activity', weight: 2, minWidth: 460, node: (
         <Card flush title="Recent backup activity" description="The latest runs across all repositories"
-          actions={<Link to="/runs" className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">Full history<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
+          actions={<Link to="/runs" className="tap inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">Full history<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
           {runs.isPending ? <SkeletonRows rows={6} /> : runs.isError ? <ErrorState error={runs.error} onRetry={() => void runs.refetch()} /> : <RecentActivity runs={runItems.slice(0, 8)} />}
         </Card>
         ) },
@@ -209,7 +208,7 @@ export function DashboardPage() {
         ) },
         { id: 'repos', title: 'Repositories', weight: 4, minWidth: 640, node: (
       <Card flush title="Repositories" description="Every backup job and its current state"
-        actions={<Link to="/jobs" className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">Manage<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
+        actions={<Link to="/jobs" className="tap inline-flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">Manage<Icon name="arrowRight" className="h-3.5 w-3.5" /></Link>}>
         {!d ? <SkeletonRows rows={3} /> : jobs.length === 0 ? (
           <Empty title="No repositories are backed up yet" icon="repo"
             action={<LinkButton to="/jobs/new"><Icon name="plus" className="h-4 w-4" />Create your first backup</LinkButton>}>

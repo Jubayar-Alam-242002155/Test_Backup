@@ -51,9 +51,9 @@ function StepLog({ runId }: { runId: number }) {
       {error && <p className="text-[#f0a3a3]">{error}</p>}
       {steps.length === 0 && <p className="text-[#8d968f]">No log entries yet.</p>}
       {steps.map((s) => (
-        <div key={s.seq} className="flex gap-4">
+        <div key={s.seq} className="flex gap-4 max-sm:gap-2.5">
           <span className="shrink-0 select-none tabular-nums text-[#7f8981]">{new Date(s.at).toLocaleTimeString()}</span>
-          <span className={cn('min-w-0 whitespace-pre-wrap break-all', s.level === 'error' && 'text-[#f0a3a3]', s.level === 'warn' && 'text-[#e8c07d]')}>{s.message}</span>
+          <span className={cn('min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]', s.level === 'error' && 'text-[#f0a3a3]', s.level === 'warn' && 'text-[#e8c07d]')}>{s.message}</span>
         </div>
       ))}
     </div>
@@ -93,7 +93,7 @@ export function RunDetailPage() {
         back={{ to: '/runs', label: 'Backup history' }}
         title={<><span>Run <span className="font-mono">#{r.id}</span></span><RunStateBadge state={r.state} /></>}
         meta={<>
-          <Link to={`/jobs/${r.jobRef}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-text hover:underline"><Icon name="repo" className="h-3.5 w-3.5" />{r.jobName}</Link>
+          <Link to={`/jobs/${r.jobRef}`} className="tap inline-flex items-center gap-1.5 text-sm font-medium text-accent-text hover:underline"><Icon name="repo" className="h-3.5 w-3.5" />{r.jobName}</Link>
           <span className="text-[13px] text-muted">· {TRIGGER_TEXT[r.trigger]} · attempt {r.attempt}</span>
         </>}
         actions={r.state === 'queued' && <Button variant="secondary" loading={cancel.isPending} onClick={() => cancel.mutate()}><Icon name="close" className="h-4 w-4" />Cancel run</Button>}
@@ -114,7 +114,27 @@ export function RunDetailPage() {
 
         <Card flush title="Branches">
           {r.branches.length === 0 ? <p className="px-5 py-6 text-sm text-muted">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (
-            <Table head={['Branch', 'Result', 'New commits', 'Before → after', 'Verified']}>
+            <>
+            <ul className="divide-y divide-line md:hidden" aria-label="Branches">
+              {r.branches.map((b) => (
+                <li key={b.sourceBranch} className="space-y-1.5 px-4 py-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 break-all font-mono text-[13px] font-medium text-fg">{b.sourceBranch}</span>
+                    <Badge className="shrink-0" tone={ACTION[b.action].tone} icon={ACTION[b.action].icon}>{ACTION[b.action].label}</Badge>
+                  </div>
+                  {b.destinationBranch !== b.sourceBranch && <p className="flex items-center gap-1.5 text-muted"><Icon name="arrowRight" className="h-3 w-3 shrink-0 text-subtle" /><span className="min-w-0 break-all font-mono text-[12.5px]">{b.destinationBranch}</span></p>}
+                  <p className="text-[13px] text-muted">
+                    {b.commitsAdded != null && <>{b.commitsAdded} new commit{b.commitsAdded === 1 ? '' : 's'} · </>}
+                    <span className="font-mono text-[12px]">{shortSha(b.oldDstTip)} → <span className="text-fg">{shortSha(b.newDstTip ?? b.srcTip)}</span></span>
+                    {' · '}{b.verified ? <span className="text-success">Verified</span> : 'Not verified'}
+                  </p>
+                  {b.explanation && <p className="text-[13px] leading-relaxed text-muted">{b.explanation}</p>}
+                  {b.error && <p className="text-[13px] text-danger-text">{b.error.message}</p>}
+                  {b.warnings.map((w) => <p key={w} className="text-[13px] text-warning">{WARNING_TEXT[w]}</p>)}
+                </li>
+              ))}
+            </ul>
+            <Table className="hidden md:block" head={['Branch', 'Result', 'New commits', 'Before → after', 'Verified']}>
               {r.branches.map((b) => (
                 <tr key={b.sourceBranch} className="align-top">
                   <Td className="max-w-xl">
@@ -132,6 +152,7 @@ export function RunDetailPage() {
                 </tr>
               ))}
             </Table>
+            </>
           )}
         </Card>
 

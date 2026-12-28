@@ -42,7 +42,9 @@ export function Menu({ trigger, items, label, align = 'end', header, triggerClas
   useEffect(() => {
     if (!open) return;
     const r = button.current!.getBoundingClientRect();
-    const up = window.innerHeight - r.bottom < 260 && r.top > 260;
+    // Finger-sized items make the menu taller, and phones have a tab bar at the bottom.
+    const need = window.matchMedia('(width < 48rem), (pointer: coarse)').matches ? 330 : 260;
+    const up = window.innerHeight - r.bottom < need && r.top > need;
     setPos({
       ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
       ...(align === 'end' ? { right: Math.max(8, window.innerWidth - r.right) } : { left: Math.max(8, r.left) }),
@@ -111,7 +113,7 @@ export function Menu({ trigger, items, label, align = 'end', header, triggerClas
               tabIndex={-1}
               onClick={() => { close(true); item.onSelect(); }}
               className={cn(
-                'flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                'flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 touch:h-11 touch:gap-3 touch:text-[15px] text-left outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                 item.danger ? 'text-danger-text hover:bg-danger-soft focus-visible:bg-danger-soft' : 'text-fg hover:bg-hover-strong focus-visible:bg-hover-strong',
               )}
             >

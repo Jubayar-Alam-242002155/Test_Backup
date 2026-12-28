@@ -20,7 +20,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
           <h1 className="mt-5 text-[26px] font-bold tracking-[-0.028em] text-fg">{title}</h1>
           <p className="mt-1.5 text-[14.5px] text-muted">{subtitle}</p>
         </div>
-        <div className="glass rounded-modal px-6 py-7 sm:px-8">{children}</div>
+        <div className="glass rounded-modal px-5 py-6 sm:px-8 sm:py-7">{children}</div>
         <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted">
           <Icon name="lock" className="h-3.5 w-3.5" /> Self-hosted. Your tokens stay encrypted on this computer.
         </p>
@@ -51,7 +51,7 @@ export function SetupPage() {
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && <Alert kind="error">{error}</Alert>}
         <Field label="Username" htmlFor="username" error={form.formState.errors.username?.message}>
-          <Input id="username" autoComplete="username" autoFocus {...form.register('username')} aria-invalid={!!form.formState.errors.username} />
+          <Input id="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus {...form.register('username')} aria-invalid={!!form.formState.errors.username} />
         </Field>
         <Field label="Password" htmlFor="password" error={form.formState.errors.password?.message} hint="At least 12 characters. A passphrase works well.">
           <Input id="password" type="password" autoComplete="new-password" {...form.register('password')} aria-invalid={!!form.formState.errors.password} />
@@ -95,7 +95,7 @@ export function LoginPage() {
         {state?.expired && !error && <Alert kind="info">Your session expired. Please sign in again.</Alert>}
         {error && <Alert kind="error">{error}</Alert>}
         <Field label="Username" htmlFor="username" error={form.formState.errors.username?.message}>
-          <Input id="username" autoComplete="username" autoFocus {...form.register('username')} />
+          <Input id="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus {...form.register('username')} />
         </Field>
         <Field label="Password" htmlFor="password" error={form.formState.errors.password?.message}>
           <Input id="password" type="password" autoComplete="current-password" {...form.register('password')} />

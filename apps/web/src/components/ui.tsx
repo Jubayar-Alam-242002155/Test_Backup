@@ -25,7 +25,7 @@ const VARIANTS: Record<Variant, string> = {
   danger: 'bg-[#c45151] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.1),0_6px_16px_-6px_rgb(196_81_81/0.6)] hover:bg-[#ad4444]',
   'danger-ghost': 'text-danger-text hover:bg-danger-soft',
 };
-const SIZES = { sm: 'h-8 px-2.5 text-[13px] gap-1.5', md: 'h-9 px-3.5 text-sm gap-2', lg: 'h-10 px-4 text-sm gap-2' } as const;
+const SIZES = { sm: 'h-8 px-2.5 text-[13px] gap-1.5 touch:h-10 touch:px-3.5 touch:text-sm', md: 'h-9 px-3.5 text-sm gap-2 touch:h-11', lg: 'h-10 px-4 text-sm gap-2 touch:h-12 touch:text-base' } as const;
 
 export function buttonClass(variant: Variant = 'primary', size: keyof typeof SIZES = 'md', className?: string): string {
   return cn(
@@ -76,7 +76,7 @@ export const IconButton = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttribute
         title={label}
         className={cn(
           'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40',
-          size === 'sm' ? 'h-8 w-8' : 'h-9 w-9',
+          size === 'sm' ? 'h-8 w-8 touch:h-10 touch:w-10' : 'h-9 w-9 touch:h-11 touch:w-11',
           tone === 'danger' ? 'hover:bg-danger-soft hover:text-danger-text' : 'hover:bg-hover-strong hover:text-fg',
           className,
         )}
@@ -91,7 +91,7 @@ export const IconButton = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttribute
 /* ------------------------------------------------------------------- inputs */
 
 const inputBase = cn(
-  'rounded-lg border border-line-strong bg-surface px-3 text-base text-fg shadow-sm transition-[border-color,box-shadow] duration-150 sm:text-sm',
+  'rounded-lg border border-line-strong bg-surface px-3 text-base text-fg shadow-sm transition-[border-color,box-shadow] duration-150 sm:text-sm touch:text-base',
   'placeholder:text-subtle hover:border-[color-mix(in_srgb,var(--line-strong)_65%,var(--fg))]',
   'focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/20 focus-visible:outline-none',
   'disabled:cursor-not-allowed disabled:bg-sunken disabled:text-muted',
@@ -102,7 +102,9 @@ const inputBase = cn(
 const width = (className?: string) => (/(^|\s)(w-|max-w-|flex-1)/.test(className ?? '') ? '' : 'w-full');
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...rest }, ref) {
-  return <input ref={ref} className={cn(inputBase, width(className), 'h-9', className)} {...rest} />;
+  // Paths, URLs, branch names and searches: phone keyboards must not capitalise or "correct" them.
+  const literal = rest.type === 'search' || /(^|\s)font-mono(\s|$)/.test(className ?? '');
+  return <input ref={ref} {...(literal ? { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})} className={cn(inputBase, width(className), 'h-9 touch:h-11', className)} {...rest} />;
 });
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {
   return <textarea ref={ref} className={cn(inputBase, width(className), 'py-2 leading-relaxed', className)} {...rest} />;
@@ -111,7 +113,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select({ className, children, ...rest }, ref) {
   return (
     <span className={cn('relative inline-flex', width(className), className?.match(/(^|\s)(w-\S+|max-w-\S+)/g)?.join(' '))}>
-      <select ref={ref} className={cn(inputBase, 'h-9 w-full cursor-pointer appearance-none pr-8', className?.replace(/(^|\s)(w-\S+|max-w-\S+)/g, ''))} {...rest}>{children}</select>
+      <select ref={ref} className={cn(inputBase, 'h-9 w-full cursor-pointer appearance-none pr-8 touch:h-11', className?.replace(/(^|\s)(w-\S+|max-w-\S+)/g, ''))} {...rest}>{children}</select>
       <Icon name="chevronDown" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
     </span>
   );
@@ -149,8 +151,8 @@ export function Check({ type = 'checkbox', checked, onChange, label, description
   type?: 'checkbox' | 'radio'; checked: boolean; onChange: (checked: boolean) => void; label: ReactNode; description?: ReactNode; disabled?: boolean; name?: string;
 }) {
   return (
-    <label className={cn('flex cursor-pointer items-start gap-2.5 text-sm', disabled && 'cursor-not-allowed opacity-60')}>
-      <input type={type} name={name} className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    <label className={cn('flex cursor-pointer items-start gap-2.5 text-sm touch:gap-3 touch:py-2.5', disabled && 'cursor-not-allowed opacity-60')}>
+      <input type={type} name={name} className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer touch:mt-0 touch:h-5 touch:w-5" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="min-w-0">
         <span className="text-fg">{label}</span>
         {description && <span className="mt-0.5 block text-[13px] leading-relaxed text-muted">{description}</span>}
@@ -166,7 +168,7 @@ export function ChoiceCard({ checked, onChange, title, children, name, icon }: {
       'flex cursor-pointer gap-3 rounded-xl border p-3.5 text-sm transition-[background-color,border-color,box-shadow] duration-200',
       checked ? 'border-accent bg-accent-soft shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_14%,transparent)]' : 'border-line bg-surface hover:border-line-strong',
     )}>
-      <input type="radio" name={name} className="mt-0.5 h-4 w-4 shrink-0" checked={checked} onChange={onChange} />
+      <input type="radio" name={name} className="mt-0.5 h-4 w-4 shrink-0 touch:mt-0 touch:h-5 touch:w-5" checked={checked} onChange={onChange} />
       {icon && <Icon name={icon} className="mt-0.5 h-4 w-4 shrink-0 text-muted" />}
       <span className="min-w-0">
         <span className="font-semibold text-fg">{title}</span>
@@ -190,7 +192,7 @@ export function Card({ title, description, actions, children, className, flush, 
             {title && <h2 className="text-[15px] font-semibold leading-6 tracking-[-0.012em] text-fg">{title}</h2>}
             {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 max-sm:has-[input]:w-full">{actions}</div>}
         </header>
       )}
       <div className={flush ? '' : 'p-4 sm:p-5'}>{children}</div>
@@ -374,32 +376,32 @@ export function Modal({ open, onClose, title, description, children, footer, siz
       }}
       onMouseDown={(e) => { pressedBackdrop.current = e.target === e.currentTarget; }}
       onClick={(e) => { if (dismissible && pressedBackdrop.current && e.target === e.currentTarget) requestClose(); pressedBackdrop.current = false; }}
-      className="m-0 h-dvh max-h-none w-screen max-w-none items-center justify-center overflow-hidden bg-transparent p-3 text-fg open:flex sm:p-6"
+      className="m-0 h-dvh max-h-none w-screen max-w-none items-center justify-center overflow-hidden bg-transparent p-0 text-fg open:flex max-sm:items-end sm:p-6"
     >
       {open && (
         <div className={cn(
-          'glass-strong animate-modal-in flex max-h-[85vh] w-full flex-col overflow-hidden rounded-modal',
+          'glass-strong animate-modal-in flex max-h-[85vh] w-full flex-col overflow-hidden rounded-modal max-sm:max-h-[92dvh] max-sm:rounded-b-none',
           MODAL_WIDTH[size],
-          (size === 'lg' || size === 'xl') && 'max-sm:h-full max-sm:max-h-none',
+          (size === 'lg' || size === 'xl') && 'max-sm:h-[92dvh]',
         )}>
-          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4.5">
+          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-4.5">
             <div className="min-w-0">
               <h2 id={titleId} className="text-[17px] font-semibold leading-6 tracking-[-0.018em] text-fg">{title}</h2>
               {description && <p id={descId} className="mt-0.5 text-[13px] leading-relaxed text-muted">{description}</p>}
             </div>
             <IconButton icon="close" label="Close dialog" size="sm" className="-mr-1.5 -mt-1" disabled={busy} onClick={requestClose} />
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">{children}</div>
           {askDiscard ? (
-            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-warning-soft px-6 py-3.5" role="alertdialog" aria-label="Discard unsaved changes?">
+            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-warning-soft px-5 py-3.5 sm:px-6 max-sm:pb-[max(0.875rem,env(safe-area-inset-bottom))]" role="alertdialog" aria-label="Discard unsaved changes?">
               <p className="flex items-center gap-2 text-sm font-medium text-fg"><Icon name="alert" className="h-4 w-4 text-warning" />Discard your unsaved changes?</p>
-              <div className="flex gap-2">
+              <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
                 <Button ref={keepEditing} variant="secondary" size="sm" onClick={() => setAskDiscard(false)}>Keep editing</Button>
                 <Button variant="danger" size="sm" onClick={() => { setAskDiscard(false); onClose(); }}>Discard</Button>
               </div>
             </footer>
           ) : footer && (
-            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-elevated px-6 py-3.5">{footer}</footer>
+            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-elevated px-5 py-3.5 sm:px-6 max-sm:[&>button]:flex-1 max-sm:pb-[max(0.875rem,env(safe-area-inset-bottom))]">{footer}</footer>
           )}
         </div>
       )}
@@ -446,7 +448,7 @@ export function CopyButton({ text, label = 'Copy', iconOnly, className }: { text
   if (iconOnly) {
     return (
       <button type="button" onClick={copy} aria-label={label} title={done ? 'Copied' : label}
-        className={cn('inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-[color,background-color,opacity] hover:bg-hover-strong hover:text-fg', done && 'text-success', className)}>
+        className={cn('tap inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-[color,background-color,opacity] hover:bg-hover-strong hover:text-fg', done && 'text-success', className)}>
         <Icon name={done ? 'check' : 'copy'} className="h-3.5 w-3.5" />
         <span className="sr-only" aria-live="polite">{done ? 'Copied' : ''}</span>
       </button>
@@ -489,14 +491,14 @@ export function CodeBlock({ code }: { code: string }) {
 
 export function PageHeader({ title, description, actions, back, meta }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; back?: { to: string; label: string }; meta?: ReactNode }) {
   return (
-    <div className="animate-rise-in mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-      <div className="min-w-0 flex-1">
-        {back && <Link to={back.to} className="mb-2 inline-flex items-center gap-1 rounded text-[13px] text-muted transition-colors hover:text-fg"><Icon name="chevronLeft" className="h-3.5 w-3.5" />{back.label}</Link>}
+    <div className="animate-rise-in mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 max-md:mb-5">
+      <div className="min-w-0 flex-1 max-md:basis-full">
+        {back && <Link to={back.to} className="tap mb-2 inline-flex items-center gap-1 rounded text-[13px] touch:mb-3 touch:text-sm text-muted transition-colors hover:text-fg"><Icon name="chevronLeft" className="h-3.5 w-3.5" />{back.label}</Link>}
         <h1 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[26px] font-bold leading-[1.15] tracking-[-0.028em] text-fg sm:text-[28px]">{title}</h1>
         {description && <div className="mt-2 max-w-3xl text-[14.5px] leading-relaxed text-muted">{description}</div>}
         {meta && <div className="mt-2.5 flex flex-wrap items-center gap-2">{meta}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:[&>a]:flex-1 max-md:[&>button]:flex-1">{actions}</div>}
     </div>
   );
 }
@@ -504,7 +506,7 @@ export function PageHeader({ title, description, actions, back, meta }: { title:
 /** Simple auto-layout table for short, fixed content (branch lists, audit log). */
 export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {
   return (
-    <div className={cn('overflow-x-auto', className)}>
+    <div className={cn('relative overflow-x-auto', className)}>
       <table className="w-full border-collapse text-left text-sm">
         <thead>
           <tr>{head.map((h, i) => <th key={i} scope="col" className="h-10 whitespace-nowrap border-b border-line bg-elevated px-4 text-xs font-semibold text-muted first:pl-4 sm:first:pl-5">{h}</th>)}</tr>
@@ -521,7 +523,8 @@ export function Table({ head, children, className }: { head: ReactNode[]; childr
  */
 export function DataTable({ columns, children, minWidth, label }: { columns: { label: ReactNode; width: string; align?: 'right' }[]; children: ReactNode; minWidth: number; label: string }) {
   return (
-    <div className="overflow-x-auto">
+    // `relative` keeps absolutely positioned (screen-reader) text inside the scroll area, so it can't widen the page.
+    <div className="relative overflow-x-auto">
       <table className="w-full table-fixed border-collapse text-left text-sm" style={{ minWidth }} aria-label={label}>
         <colgroup>{columns.map((c, i) => <col key={i} style={{ width: c.width }} />)}</colgroup>
         <thead>
@@ -549,10 +552,10 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', label 
       <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
       <Input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label}
         onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.preventDefault(); onChange(''); } }}
-        className="w-full pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden" />
+        className="w-full pl-9 pr-9 touch:pr-11 [&::-webkit-search-cancel-button]:hidden" />
       {value && (
         <button type="button" onClick={() => onChange('')} aria-label="Clear search"
-          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-hover-strong hover:text-fg">
+          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 touch:h-10 touch:w-10 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-hover-strong hover:text-fg">
           <Icon name="close" className="h-3.5 w-3.5" />
         </button>
       )}
@@ -613,7 +616,7 @@ export function SlidingIndicator({ box, animate, className, children }: { box: I
 export function FilterPills<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[]; label: string }) {
   const ind = useSlidingIndicator<HTMLDivElement>(value);
   return (
-    <div ref={ind.ref} role="group" aria-label={label} className="relative inline-flex max-w-full flex-wrap gap-0.5 rounded-[11px] border border-line bg-sunken p-[3px] backdrop-blur-md">
+    <div ref={ind.ref} role="group" aria-label={label} className="relative inline-flex max-w-full flex-wrap gap-0.5 max-md:flex max-md:w-full rounded-[11px] border border-line bg-sunken p-[3px] backdrop-blur-md">
       <SlidingIndicator box={ind.box} animate={ind.animate} className="glass rounded-lg" />
       {options.map((o) => {
         const on = value === o.value;
@@ -624,7 +627,7 @@ export function FilterPills<T extends string>({ value, onChange, options, label 
             aria-pressed={on}
             data-active={on}
             onClick={() => onChange(o.value)}
-            className={cn('relative inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] transition-colors duration-200',
+            className={cn('relative inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] max-md:flex-auto max-md:gap-1 max-md:px-1.5 touch:h-10 transition-colors duration-200',
               on ? 'font-semibold text-fg' : 'font-medium text-muted hover:text-fg')}
           >
             {o.label}
@@ -652,7 +655,7 @@ export function Tabs<T extends string>({ value, onChange, tabs, label, idBase }:
           <button key={t.value} id={`${idBase}-tab-${t.value}`} type="button" role="tab" aria-selected={on} aria-controls={`${idBase}-panel`} tabIndex={on ? 0 : -1}
             data-active={on}
             onClick={() => onChange(t.value)}
-            className={cn('relative h-9 cursor-pointer px-2.5 text-sm transition-colors duration-200', on ? 'font-semibold text-fg' : 'font-medium text-muted hover:text-fg')}>
+            className={cn('relative h-9 cursor-pointer px-2.5 text-sm touch:h-10 transition-colors duration-200', on ? 'font-semibold text-fg' : 'font-medium text-muted hover:text-fg')}>
             {t.label}
           </button>
         );
@@ -668,10 +671,10 @@ export function Tabs<T extends string>({ value, onChange, tabs, label, idBase }:
 /** One figure in a compact metrics strip. */
 export function Metric({ label, value, sub, tone, icon }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'danger' | 'warning' | 'success'; icon?: IconName }) {
   return (
-    <div className="min-w-0 px-4 py-4 sm:px-5">
+    <div className="min-w-0 px-4 py-4 max-sm:px-3.5 max-sm:py-3.5 sm:px-5">
       <div className="flex items-center gap-1.5 text-[12px] font-medium text-muted">{icon && <Icon name={icon} className="h-3.5 w-3.5" />}{label}</div>
-      <div className={cn('mt-1.5 truncate text-[22px] font-bold leading-7 tabular-nums tracking-[-0.025em]', tone === 'danger' ? 'text-danger-text' : tone === 'warning' ? 'text-warning' : tone === 'success' ? 'text-success' : 'text-fg')}>{value}</div>
-      {sub && <div className="mt-0.5 truncate text-xs text-muted">{sub}</div>}
+      <div className={cn('mt-1.5 truncate text-[22px] font-bold leading-7 max-sm:text-[18px] tabular-nums tracking-[-0.025em]', tone === 'danger' ? 'text-danger-text' : tone === 'warning' ? 'text-warning' : tone === 'success' ? 'text-success' : 'text-fg')}>{value}</div>
+      {sub && <div className="mt-0.5 truncate text-xs text-muted max-sm:line-clamp-2 max-sm:whitespace-normal">{sub}</div>}
     </div>
   );
 }

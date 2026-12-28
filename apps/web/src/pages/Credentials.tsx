@@ -179,12 +179,12 @@ function CredentialRow({ c }: { c: Credential }) {
           </div>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+      <div className="flex shrink-0 items-center gap-1.5 max-sm:[&>button]:flex-1 sm:self-center">
         <Button size="sm" variant="secondary" loading={revalidate.isPending} onClick={() => revalidate.mutate()}>
           {!revalidate.isPending && <Icon name="refresh" className="h-3.5 w-3.5" />}Test
         </Button>
         <Button size="sm" variant="secondary" onClick={() => setDialog('rotate')}>Replace token</Button>
-        <Menu label={`More actions for ${c.label}`} triggerClassName="h-8 w-8 rounded-lg text-muted hover:bg-hover-strong hover:text-fg" trigger={<Icon name="more" className="h-4 w-4" />}
+        <Menu label={`More actions for ${c.label}`} triggerClassName="h-8 w-8 touch:h-10 touch:w-10 rounded-lg text-muted hover:bg-hover-strong hover:text-fg" trigger={<Icon name="more" className="h-4 w-4" />}
           items={[
             { label: 'Rename', icon: 'edit', onSelect: () => setDialog('rename') },
             'separator',

@@ -28,7 +28,7 @@ export function PreferencesPage() {
             </div>
           </fieldset>
         </Card>
-        <Card title="Sidebar" description="On wide screens.">
+        <Card title="Sidebar" description="On wide screens." className="max-lg:hidden">
           <fieldset>
             <legend className="sr-only">Sidebar</legend>
             <div className="grid gap-3 sm:grid-cols-2">

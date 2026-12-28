@@ -58,7 +58,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         popover="manual"
         aria-live="polite"
         aria-relevant="additions"
-        className="z-toast pointer-events-none fixed inset-x-0 bottom-0 top-auto m-0 flex w-full max-w-none flex-col items-center gap-2 overflow-visible border-0 bg-transparent p-4 sm:inset-x-auto sm:right-0 sm:left-auto sm:w-[380px] sm:items-end sm:p-6"
+        className="z-toast pointer-events-none fixed inset-x-0 bottom-0 top-auto m-0 flex w-full max-w-none flex-col items-center gap-2 overflow-visible border-0 bg-transparent p-4 max-md:pb-[calc(var(--tabbar)+0.75rem)] sm:inset-x-auto sm:right-0 sm:left-auto sm:w-[380px] sm:items-end sm:p-6"
       >
         {toasts.map((t) => (
           <div key={t.id} role={t.tone === 'error' ? 'alert' : 'status'}
@@ -66,7 +66,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <Icon name={TONE[t.tone].icon} className={cn('mt-px h-4 w-4 shrink-0', TONE[t.tone].className)} />
             <div className="min-w-0 flex-1 break-words">{t.message}</div>
             <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss notification"
-              className="-m-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg">
+              className="tap -m-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg">
               <Icon name="close" className="h-3.5 w-3.5" />
             </button>
           </div>
