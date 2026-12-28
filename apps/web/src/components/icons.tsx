@@ -1,38 +1,83 @@
 import type { SVGProps } from 'react';
+import {
+  Activity, Archive, ChartColumn, Eye, GitCommitHorizontal, Timer, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleMinus, CirclePause, CircleX,
+  Clock, Copy, Database, Download, Ellipsis, Folder, FolderGit2, GitBranch, History, Info, KeyRound, LayoutDashboard, Link2, ListChecks, Lock,
+  LogOut, Menu, Monitor, Moon, PanelLeft, Pause, Pencil, Play, Plus, RefreshCw, Search, Server, Settings2, Shield, ShieldCheck, Sun, Trash2,
+  TriangleAlert, Vault, X, type LucideIcon,
+} from 'lucide-react';
 
 /**
- * A few stroke icons drawn in a 24×24 box (no icon library needed).
- * Decorative by default (aria-hidden); give the parent control an accessible name.
+ * App icons: Lucide (consistent 24px grid, 2px stroke) behind one name-based API, so call sites
+ * don't depend on the library. Decorative by default (aria-hidden): label the parent control instead.
  */
-const PATHS = {
-  dashboard: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
-  jobs: 'M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
-  history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3',
-  key: 'M15.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM12 11v11M12 16h3M12 19h2',
-  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
-  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',
-  plus: 'M12 5v14M5 12h14',
-  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z',
-  trash: 'M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6',
-  logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
-  close: 'M18 6 6 18M6 6l12 12',
-  play: 'M6 4l14 8-14 8V4z',
-  pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
-  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
-  archive: 'M21 8v13H3V8M1 3h22v5H1zM10 12h4',
-  copy: 'M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
-  check: 'M20 6 9 17l-5-5',
-  filter: 'M22 3H2l8 9.46V19l4 2v-8.54L22 3z',
-  /** GitVault mark: a vault door with a branch inside. */
-  vault: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 7v8M10.5 16.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM16.5 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM15 10c0 3-6 2-6 5',
-} as const;
+const ICONS = {
+  overview: LayoutDashboard,
+  repo: FolderGit2,
+  history: History,
+  activity: Activity,
+  policy: ListChecks,
+  shield: Shield,
+  shieldCheck: ShieldCheck,
+  preferences: Settings2,
+  key: KeyRound,
+  search: Search,
+  plus: Plus,
+  edit: Pencil,
+  trash: Trash2,
+  logout: LogOut,
+  close: X,
+  play: Play,
+  pause: Pause,
+  archive: Archive,
+  copy: Copy,
+  check: Check,
+  menu: Menu,
+  more: Ellipsis,
+  chevronLeft: ChevronLeft,
+  chevronRight: ChevronRight,
+  chevronDown: ChevronDown,
+  arrowRight: ArrowRight,
+  sidebar: PanelLeft,
+  sun: Sun,
+  moon: Moon,
+  monitor: Monitor,
+  folder: Folder,
+  link: Link2,
+  branch: GitBranch,
+  database: Database,
+  lock: Lock,
+  download: Download,
+  refresh: RefreshCw,
+  info: Info,
+  alert: TriangleAlert,
+  checkCircle: CircleCheck,
+  xCircle: CircleX,
+  clock: Clock,
+  pauseCircle: CirclePause,
+  circleDashed: CircleDashed,
+  minusCircle: CircleMinus,
+  server: Server,
+  view: Eye,
+  chart: ChartColumn,
+  commit: GitCommitHorizontal,
+  timer: Timer,
+  vault: Vault,
+} satisfies Record<string, LucideIcon>;
 
-export type IconName = keyof typeof PATHS;
+export type IconName = keyof typeof ICONS | 'github';
 
-export function Icon({ name, className, ...rest }: { name: IconName } & SVGProps<SVGSVGElement>) {
+/** GitHub mark (Lucide ships no brand icons). Filled, sized like the stroke icons. */
+function GithubMark(props: SVGProps<SVGSVGElement>) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className ?? 'h-4 w-4'} {...rest}>
-      <path d={PATHS[name]} />
+    <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
+      <path d="M12 1.5a10.5 10.5 0 0 0-3.32 20.46c.53.1.72-.23.72-.5v-1.8c-2.92.63-3.54-1.4-3.54-1.4-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.08-.64.08-.64 1.05.08 1.6 1.08 1.6 1.08.94 1.6 2.46 1.14 3.06.87.1-.68.37-1.14.66-1.4-2.33-.27-4.78-1.17-4.78-5.2 0-1.14.41-2.08 1.08-2.81-.11-.27-.47-1.34.1-2.79 0 0 .88-.28 2.88 1.07a9.9 9.9 0 0 1 5.24 0c2-1.35 2.88-1.07 2.88-1.07.57 1.45.21 2.52.1 2.79.67.73 1.08 1.67 1.08 2.81 0 4.04-2.46 4.93-4.8 5.19.38.33.71.97.71 1.96v2.9c0 .28.19.61.73.5A10.5 10.5 0 0 0 12 1.5z" />
     </svg>
   );
+}
+
+export function Icon({ name, className, ...rest }: { name: IconName } & SVGProps<SVGSVGElement>) {
+  const cls = className ?? 'h-4 w-4 shrink-0';
+  if (name === 'github') return <GithubMark aria-hidden focusable="false" className={cls} {...rest} />;
+  const C = ICONS[name];
+  return <C aria-hidden focusable="false" strokeWidth={1.9} absoluteStrokeWidth={false} className={cls} {...(rest as object)} />;
 }
