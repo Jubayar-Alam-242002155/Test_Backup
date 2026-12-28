@@ -2,27 +2,68 @@ import { Link } from 'react-router';
 import type { RunSummary } from '@gitvault/contracts';
 import { dateTime, duration, relativeTime, TRIGGER_TEXT } from '../lib/format';
 import { RunStateBadge } from './status';
-import { Table, Td } from './ui';
+import { DataTable, Td } from './ui';
 
+function result(r: RunSummary): { text: string; error: boolean } {
+  if (r.error) return { text: r.error.message, error: true };
+  if (r.branchesTotal != null) {
+    return { text: `${r.branchesChanged ?? 0} of ${r.branchesTotal} branch${r.branchesTotal === 1 ? '' : 'es'} updated · ${r.commitsAdded ?? 0} new commit${r.commitsAdded === 1 ? '' : 's'}`, error: false };
+  }
+  return { text: '—', error: false };
+}
+
+/** Backup runs. Fixed-layout table on desktop (long errors truncate, full text on hover); cards on small screens. */
 export function RunTable({ runs, showJob = true }: { runs: RunSummary[]; showJob?: boolean }) {
   return (
-    <Table head={['Run', ...(showJob ? ['Job'] : []), 'State', 'Started', 'Duration', 'Result']}>
-      {runs.map((r) => (
-        <tr key={r.id} className="transition-colors hover:bg-white/40 dark:hover:bg-white/5">
-          <Td>
-            <Link to={`/runs/${r.id}`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">#{r.id}</Link>
-            <div className="text-xs text-slate-600 dark:text-slate-400">{TRIGGER_TEXT[r.trigger]}{r.attempt > 1 ? ` · attempt ${r.attempt}` : ''}</div>
-          </Td>
-          {showJob && <Td><Link to={`/jobs/${r.jobId}`} className="hover:underline">{r.jobName}</Link></Td>}
-          <Td><RunStateBadge state={r.state} /></Td>
-          <Td className="whitespace-nowrap" ><span title={dateTime(r.startedAt ?? r.queuedAt)}>{relativeTime(r.startedAt ?? r.queuedAt)}</span></Td>
-          <Td className="whitespace-nowrap">{duration(r.durationMs)}</Td>
-          <Td className="max-w-sm text-slate-600 dark:text-slate-400">
-            {r.error ? <span className="text-red-700 dark:text-red-400">{r.error.message}</span>
-              : r.branchesTotal != null ? `${r.branchesChanged ?? 0}/${r.branchesTotal} branches updated · ${r.commitsAdded ?? 0} new commit${r.commitsAdded === 1 ? '' : 's'}` : '—'}
-          </Td>
-        </tr>
-      ))}
-    </Table>
+    <>
+      <div className="hidden md:block">
+        <DataTable
+          label="Backup runs"
+          minWidth={showJob ? 900 : 720}
+          columns={[
+            { label: 'Run', width: '112px' },
+            ...(showJob ? [{ label: 'Repository', width: '22%' }] : []),
+            { label: 'Status', width: '176px' },
+            { label: 'Started', width: '128px' },
+            { label: 'Duration', width: '96px' },
+            { label: 'Result', width: showJob ? '34%' : '44%' },
+          ]}
+        >
+          {runs.map((r) => {
+            const res = result(r);
+            return (
+              <tr key={r.id} className="transition-colors hover:bg-hover">
+                <Td>
+                  <Link to={`/runs/${r.ref}`} className="font-mono text-[13px] font-medium text-accent-text hover:underline">#{r.id}</Link>
+                  <div className="truncate text-xs text-muted">{TRIGGER_TEXT[r.trigger]}{r.attempt > 1 ? ` · try ${r.attempt}` : ''}</div>
+                </Td>
+                {showJob && <Td><Link to={`/jobs/${r.jobRef}`} className="block truncate text-fg hover:underline" title={r.jobName}>{r.jobName}</Link></Td>}
+                <Td><RunStateBadge state={r.state} /></Td>
+                <Td><span className="block truncate text-fg" title={dateTime(r.startedAt ?? r.queuedAt)}>{relativeTime(r.startedAt ?? r.queuedAt)}</span></Td>
+                <Td className="tabular-nums text-muted">{duration(r.durationMs)}</Td>
+                <Td><span className={res.error ? 'block truncate text-danger-text' : 'block truncate text-muted'} title={res.text}>{res.text}</span></Td>
+              </tr>
+            );
+          })}
+        </DataTable>
+      </div>
+      <ul className="divide-y divide-line md:hidden" aria-label="Backup runs">
+        {runs.map((r) => {
+          const res = result(r);
+          return (
+            <li key={r.id} className="space-y-1.5 px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <Link to={`/runs/${r.ref}`} className="min-w-0 truncate text-sm font-semibold text-fg hover:underline">
+                  <span className="font-mono text-accent-text">#{r.id}</span>{showJob && <> · {r.jobName}</>}
+                </Link>
+                <RunStateBadge state={r.state} />
+              </div>
+              <p className="text-xs text-muted">{TRIGGER_TEXT[r.trigger]} · {relativeTime(r.startedAt ?? r.queuedAt)} · {duration(r.durationMs)}</p>
+              {res.text !== '—' && <p className={res.error ? 'line-clamp-2 text-[13px] text-danger-text' : 'text-[13px] text-muted'}>{res.text}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
