@@ -24,6 +24,7 @@ export interface JobSummaryView {
   source: RepoView;
   destination: RepoView & { ownership: Ownership };
   branchCount: number;
+  branches: string[];
   schedule: Schedule;
   nextRunAt: Date | null;
   lastSuccessAt: Date | null;
@@ -232,6 +233,7 @@ export class QueryService {
       source: { kind: src.provider, githubId: src.githubId, fullName: repoDisplayName(src), visibility: src.visibility },
       destination: { kind: dst.provider, githubId: dst.githubId, fullName: repoDisplayName(dst), visibility: dst.visibility, ownership: job.destinationOwnership },
       branchCount: job.mappings.length,
+      branches: job.mappings.map((m) => m.source),
       schedule: job.schedule,
       nextRunAt: job.enabled && !job.archivedAt ? job.nextRunAt : null,
       lastSuccessAt,

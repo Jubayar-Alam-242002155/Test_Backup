@@ -96,6 +96,8 @@ export const jobSummary = z.object({
   source: repoView,
   destination: repoView.extend({ ownership: Ownership }),
   branchCount: z.number().int(),
+  /** Source branch names, in mapping order. */
+  branches: z.array(z.string()),
   schedule,
   nextRunAt: IsoDate.nullable(),
   lastSuccessAt: IsoDate.nullable(),
