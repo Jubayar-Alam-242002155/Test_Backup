@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import type { AuthService } from '@gitvault/core';
+import { lanAddresses, mdnsName, type AuthService } from '@gitvault/core';
 import { HttpError } from './errors';
 import { readCookie, SESSION_COOKIE } from './http';
 
@@ -11,12 +11,49 @@ export function requestId(_req: Request, res: Response, next: NextFunction): voi
   next();
 }
 
+/** Decides which Host names GitVault answers to. */
+export type HostPolicy = (host: string) => boolean;
+
+export interface HostPolicyOptions {
+  /** Host names from GITVAULT_ALLOWED_HOSTS (or localhost:<port>,127.0.0.1:<port>). */
+  allowedHosts: string[];
+  /** GITVAULT_LAN: also accept this PC's private LAN addresses and <hostname>.local on `port`. */
+  lan?: { port: number; addresses?: () => string[]; mdnsName?: string | null } | undefined;
+}
+
+/**
+ * Fixed names plus, with LAN access on, this computer's own LAN addresses. Those are re-read
+ * every few seconds, so GitVault keeps working when the PC gets a new address (other Wi-Fi, DHCP).
+ * Only IP literals that belong to this PC and its own .local name are added: a DNS-rebinding page
+ * sends its own domain as the Host, which is still refused.
+ */
+export function hostPolicy(opts: HostPolicyOptions): HostPolicy {
+  const fixed = new Set(opts.allowedHosts.map((h) => h.toLowerCase()));
+  const lan = opts.lan;
+  if (!lan) return (host) => fixed.has(host.toLowerCase());
+  const read = lan.addresses ?? (() => lanAddresses().map((a) => a.ip));
+  const mdns = lan.mdnsName === undefined ? mdnsName() : lan.mdnsName;
+  let cache = { at: 0, hosts: new Set<string>() };
+  const lanHosts = () => {
+    const now = Date.now();
+    if (now - cache.at > 5_000) {
+      const hosts = new Set(read().map((ip) => `${ip}:${lan.port}`));
+      if (mdns) hosts.add(`${mdns}:${lan.port}`);
+      cache = { at: now, hosts };
+    }
+    return cache.hosts;
+  };
+  return (host) => {
+    const h = host.toLowerCase();
+    return fixed.has(h) || lanHosts().has(h);
+  };
+}
+
 /** DNS-rebinding protection: only answer to the host names GitVault is meant to be reached by. */
-export function hostCheck(allowedHosts: string[]) {
-  const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
+export function hostCheck(allows: HostPolicy) {
   return (req: Request, _res: Response, next: NextFunction) => {
     const host = (req.headers.host ?? '').toLowerCase();
-    if (!allowed.has(host)) return next(new HttpError(400, 'BAD_HOST', 'This host name is not allowed.'));
+    if (!allows(host)) return next(new HttpError(400, 'BAD_HOST', 'This host name is not allowed.'));
     next();
   };
 }
@@ -24,8 +61,7 @@ export function hostCheck(allowedHosts: string[]) {
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** CSRF protection (with SameSite=Strict cookies): state-changing requests must come from GitVault's own origin. */
-export function originCheck(allowedHosts: string[]) {
-  const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
+export function originCheck(allows: HostPolicy) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!MUTATING.has(req.method)) return next();
     const origin = req.headers.origin;
@@ -33,7 +69,7 @@ export function originCheck(allowedHosts: string[]) {
     try {
       host = origin ? new URL(origin).host.toLowerCase() : null;
     } catch { /* invalid origin */ }
-    if (!host || !allowed.has(host)) return next(new HttpError(403, 'FORBIDDEN', 'Request origin not allowed.'));
+    if (!host || !allows(host)) return next(new HttpError(403, 'FORBIDDEN', 'Request origin not allowed.'));
     next();
   };
 }

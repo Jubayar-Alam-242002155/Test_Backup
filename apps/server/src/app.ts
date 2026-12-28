@@ -4,7 +4,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { Container, Logger } from '@gitvault/core';
 import { errorHandler, HttpError } from './errors';
-import { hostCheck, jsonOnly, loadSession, noStore, originCheck, requestId, requireAuth } from './middleware';
+import { hostCheck, hostPolicy, jsonOnly, loadSession, noStore, originCheck, requestId, requireAuth } from './middleware';
 import { authRoutes } from './routes/auth';
 import { credentialRoutes } from './routes/credentials';
 import { jobRoutes } from './routes/jobs';
@@ -13,6 +13,8 @@ import { systemRoutes } from './routes/system';
 
 export interface AppOptions {
   allowedHosts: string[];
+  /** GITVAULT_LAN: also answer on this PC's LAN addresses (port = the port GitVault listens on). */
+  lan?: { port: number; addresses?: () => string[]; mdnsName?: string | null } | undefined;
   appVersion: string;
   webDist?: string | undefined;
   logger: Logger;
@@ -24,7 +26,7 @@ export function createApp(c: Container, opts: AppOptions): Express {
   app.disable('x-powered-by');
   app.set('etag', false);
 
-  // 1. Security headers. No HSTS / upgrade-insecure-requests: GitVault is served over plain HTTP on localhost.
+  // 1. Security headers. No HSTS / upgrade-insecure-requests: GitVault is served over plain HTTP (localhost, or the home network).
   app.use(helmet({
     strictTransportSecurity: false,
     contentSecurityPolicy: {
@@ -44,8 +46,9 @@ export function createApp(c: Container, opts: AppOptions): Express {
     },
     crossOriginEmbedderPolicy: false,
   }));
+  const allows = hostPolicy({ allowedHosts: opts.allowedHosts, lan: opts.lan });
   app.use(requestId);
-  app.use(hostCheck(opts.allowedHosts)); // 2. DNS-rebinding protection
+  app.use(hostCheck(allows)); // 2. DNS-rebinding protection
 
   // API
   const api = express.Router();
@@ -53,7 +56,7 @@ export function createApp(c: Container, opts: AppOptions): Express {
   api.use(jsonOnly);
   api.use(express.json({ limit: '100kb' })); // 3.
   api.use(loadSession(c.auth)); // 4.
-  api.use(originCheck(opts.allowedHosts)); // 5. CSRF
+  api.use(originCheck(allows)); // 5. CSRF
   api.use(requireAuth); // 6.
   api.use(authRoutes(c, opts.appVersion)); // 7. routes
   api.use(credentialRoutes(c));

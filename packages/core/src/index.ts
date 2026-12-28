@@ -3,6 +3,7 @@ export * from './errors';
 export * from './ports';
 export * from './logging';
 export * from './config';
+export * from './net/lan';
 export * from './adapters/git';
 export * from './adapters/github';
 export * from './adapters/crypto';

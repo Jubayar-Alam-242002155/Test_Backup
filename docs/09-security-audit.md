@@ -107,3 +107,13 @@ See [11-local-sources.md](11-local-sources.md) §4. New accepted risks:
 | R10 | Visibility of a git-URL destination can't be checked | No API for arbitrary servers | `VISIBILITY_UNKNOWN` warning on every such job |
 
 Verified by tests: paths outside the roots and relative paths refused; URLs with user/password/token, `http://`, `ext::` and a leading `-` refused; a folder backed up into its own remote refused; remote URLs shown with credentials stripped; `fetchInRepository` refuses option-like remote names and changes only `refs/remotes/*`.
+
+## 8. Addendum (2026-12-28): phone access on the home network
+
+`GITVAULT_LAN=true` (off by default) makes the web process listen on every interface and accept, as Host and Origin, this PC's own private IPv4 addresses (RFC 1918, re-read every 5 s) and `<hostname>.local`, on GitVault's port only.
+
+| # | Risk | Why accepted | Mitigation |
+|---|---|---|---|
+| R11 | With LAN access on, every device on the network reaches the login page, over plain HTTP (password and session cookie readable by someone sniffing the same network) | The owner asked for phone access at home; HTTPS on a LAN needs a certificate the phone trusts, which is out of scope for v1 | Opt-in; docs say trusted networks only; login lockout; SameSite=Strict + Origin check (CSRF); Host check still refuses other names, so DNS rebinding stays blocked. Future: HTTPS with a local CA, or a reverse proxy |
+
+Verified by tests: LAN address detection (private ranges only, loopback/IPv6/public skipped), Host and Origin accepted for this PC's LAN address and `.local` name on the right port only, other addresses and names refused, and the same address refused when LAN access is off.

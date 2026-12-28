@@ -11,7 +11,13 @@ const schema = z.object({
   GITVAULT_PORT: intFromEnv(8080, 1, 65535),
   // Defaults suit a normal install on a PC (paths relative to the folder GitVault is started from).
   // The Docker image sets its own values (see Dockerfile).
-  GITVAULT_BIND_HOST: z.string().default('127.0.0.1'),
+  /** Unset: 127.0.0.1, or 0.0.0.0 when GITVAULT_LAN is on. */
+  GITVAULT_BIND_HOST: z.string().optional(),
+  /** Open GitVault from other devices on the home network (a phone): listen on every interface and accept this PC's LAN addresses. */
+  GITVAULT_LAN: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+    z.enum(['true', 'false', '1', '0', 'yes', 'no', ''], { message: 'Use true or false.' }).default('false'),
+  ).transform((v) => v === 'true' || v === '1' || v === 'yes'),
   /** Default: localhost:<port>,127.0.0.1:<port>. */
   GITVAULT_ALLOWED_HOSTS: z.string().optional(),
   // Database: Laravel-style names. Only MySQL (8.0.16+) / MariaDB are supported.
@@ -44,6 +50,8 @@ export interface AppConfig {
   port: number;
   bindHost: string;
   allowedHosts: string[];
+  /** Also accept this PC's private LAN addresses (and <hostname>.local) as host names. */
+  lan: boolean;
   db: { connection: 'mysql' | 'mariadb'; host: string; port: number; database: string; user: string; password: string };
   mirrorsDir: string;
   masterKeyFile: string;
@@ -75,7 +83,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const optionalPath = (p: string | undefined) => (p ? resolvePath(p) : undefined);
   return {
     port: e.GITVAULT_PORT,
-    bindHost: e.GITVAULT_BIND_HOST,
+    bindHost: e.GITVAULT_BIND_HOST || (e.GITVAULT_LAN ? '0.0.0.0' : '127.0.0.1'),
+    lan: e.GITVAULT_LAN,
     allowedHosts: allowedHosts.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
     db: { connection: e.DB_CONNECTION, host: e.DB_HOST, port: e.DB_PORT, database: e.DB_DATABASE, user: e.DB_USERNAME, password: e.DB_PASSWORD },
     mirrorsDir: path(e.GITVAULT_MIRRORS_DIR),

@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  AesGcmCipher, Argon2Hasher, createContainer, createLogger, GitCliOps, GitHubRestProvider, loadConfig, loadEnvFile,
+  AesGcmCipher, Argon2Hasher, createContainer, createLogger, GitCliOps, GitHubRestProvider, lanAddresses, loadConfig, loadEnvFile,
   nodeDiskSpace, ensureDatabase, openDatabase, resolveMigrationsDir, runMigrations, systemClock, writeAskpassScript,
 } from '@gitvault/core';
 import { createApp } from './app';
@@ -36,9 +36,11 @@ async function main(): Promise<void> {
   // dist/server/main.mjs → dist/web; dev (tsx) → apps/web/dist
   const webDist = config.webDist ?? [resolve(here, '../web'), resolve(here, '../../web/dist')].find((p) => existsSync(join(p, 'index.html')));
   if (!webDist) logger.warn('web UI not built: only the API is served');
-  const app = createApp(container, { allowedHosts: config.allowedHosts, appVersion: APP_VERSION, webDist, logger });
+  const app = createApp(container, { allowedHosts: config.allowedHosts, lan: config.lan ? { port: config.port } : undefined, appVersion: APP_VERSION, webDist, logger });
   const server = app.listen(config.port, config.bindHost, () => {
-    logger.info('GitVault web started', { port: config.port, version: APP_VERSION, allowedHosts: config.allowedHosts });
+    const lan = config.lan ? lanAddresses().map((a) => `${a.ip}:${config.port}`) : [];
+    logger.info('GitVault web started', { port: config.port, bindHost: config.bindHost, version: APP_VERSION, allowedHosts: config.allowedHosts, ...(config.lan ? { lanHosts: lan } : {}) });
+    if (config.lan && config.bindHost === '127.0.0.1') logger.warn('GITVAULT_LAN is on but GITVAULT_BIND_HOST=127.0.0.1: other devices cannot connect. Remove GITVAULT_BIND_HOST or set it to 0.0.0.0.');
   });
 
   const shutdown = () => {

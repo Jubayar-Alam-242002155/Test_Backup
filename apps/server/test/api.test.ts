@@ -74,6 +74,23 @@ describe('security middleware', () => {
     expect(res.body.error.code).toBe('BAD_HOST');
   });
 
+  it('with GITVAULT_LAN, a phone can use the PC\'s LAN address; other names are still refused', async () => {
+    const lanApp = createApp(c, { allowedHosts: [HOST], lan: { port: 8080, addresses: () => ['192.168.0.105'], mdnsName: 'studio.local' }, appVersion: 'test', logger: silentLogger });
+    const phone = 'http://192.168.0.105:8080';
+    expect((await request(lanApp).get('/api/health').set('Host', '192.168.0.105:8080')).status).toBe(200);
+    expect((await request(lanApp).get('/api/health').set('Host', 'studio.local:8080')).status).toBe(200);
+    expect((await request(lanApp).get('/api/health').set('Host', '192.168.0.106:8080')).status).toBe(400); // not this PC
+    expect((await request(lanApp).get('/api/health').set('Host', '192.168.0.105:9999')).status).toBe(400); // wrong port
+    expect((await request(lanApp).get('/api/health').set('Host', 'evil.example:8080')).status).toBe(400);
+    // Login from the phone: Origin = the LAN address
+    const setup = await request(lanApp).post('/api/auth/setup').set('Host', '192.168.0.105:8080').set('Origin', phone).send({ username: 'owner', password: PASSWORD });
+    expect(setup.status).toBeLessThan(300);
+    const foreign = await request(lanApp).post('/api/auth/login').set('Host', '192.168.0.105:8080').set('Origin', 'http://evil.example').send({ username: 'owner', password: PASSWORD });
+    expect(foreign.status).toBe(403);
+    // Without LAN access the same address is refused
+    expect((await request(app).get('/api/health').set('Host', '192.168.0.105:8080')).status).toBe(400);
+  });
+
   it('rejects state-changing requests without an allowed Origin (CSRF)', async () => {
     const cookie = await login();
     const none = await request(app).post('/api/auth/logout').set('Host', HOST).set('Cookie', cookie);

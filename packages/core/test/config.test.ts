@@ -23,6 +23,15 @@ describe('configuration', () => {
     expect(loadConfig({ GITVAULT_PORT: '9090', GITVAULT_ALLOWED_HOSTS: 'vault.lan:9090' }).allowedHosts).toEqual(['vault.lan:9090']);
   });
 
+  it('GITVAULT_LAN opens GitVault to the home network unless the interface is set explicitly', () => {
+    expect(loadConfig({}).lan).toBe(false);
+    expect(loadConfig({ GITVAULT_LAN: 'true' })).toMatchObject({ lan: true, bindHost: '0.0.0.0' });
+    expect(loadConfig({ GITVAULT_LAN: ' YES ' }).lan).toBe(true);
+    expect(loadConfig({ GITVAULT_LAN: 'false' })).toMatchObject({ lan: false, bindHost: '127.0.0.1' });
+    expect(loadConfig({ GITVAULT_LAN: 'true', GITVAULT_BIND_HOST: '192.168.1.5' }).bindHost).toBe('192.168.1.5');
+    expect(() => loadConfig({ GITVAULT_LAN: 'maybe' })).toThrow(/GITVAULT_LAN/);
+  });
+
   it('resolves ~ and relative paths', () => {
     expect(resolvePath('~/x/db.sqlite')).toBe(join(homedir(), 'x/db.sqlite'));
     expect(resolvePath('./data', '/opt/gitvault')).toBe('/opt/gitvault/data');
