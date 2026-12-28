@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { AuthStatus, Credential, Dashboard, JobDetail, JobSummary, RunDetail, RunSummary, Settings } from '@gitvault/contracts';
+import type { AuthStatus, Credential, Dashboard, JobDetail, JobSummary, RunDetail, RunStats, RunSummary, Settings } from '@gitvault/contracts';
 import { api } from './api';
 
 /** Query keys in one place so mutations can invalidate precisely. */
@@ -10,9 +10,11 @@ export const keys = {
   repos: (credentialId: number) => ['repos', credentialId] as const,
   branches: (credentialId: number, githubId: number) => ['branches', credentialId, githubId] as const,
   jobs: (archived: boolean) => ['jobs', archived] as const,
-  job: (id: number) => ['job', id] as const,
+  /** Keyed by the URL ref (detail pages) or the numeric id. */
+  job: (id: number | string) => ['job', id] as const,
+  jobStats: (id: number) => ['job', id, 'stats'] as const,
   runs: (filter: object) => ['runs', filter] as const,
-  run: (id: number) => ['run', id] as const,
+  run: (id: number | string) => ['run', id] as const,
   settings: ['settings'] as const,
   audit: ['audit'] as const,
 };
@@ -33,7 +35,7 @@ export const useJobs = (includeArchived = false) => useQuery({
   queryFn: () => api.get<{ items: JobSummary[] }>(`/jobs?includeArchived=${includeArchived}`).then((r) => r.items),
 });
 
-export const useJob = (id: number) => useQuery({
+export const useJob = (id: number | string) => useQuery({
   queryKey: keys.job(id),
   queryFn: () => api.get<JobDetail>(`/jobs/${id}`),
   // While a backup is queued/running, refresh so branch status and health update by themselves.
@@ -45,9 +47,17 @@ export const useJob = (id: number) => useQuery({
   },
 });
 
+/** Totals and the last 30 days of finished runs for one job (job page charts). */
+export const useJobStats = (id: number, active = false) => useQuery({
+  queryKey: keys.jobStats(id),
+  queryFn: () => api.get<RunStats>(`/jobs/${id}/stats`),
+  refetchInterval: active ? 3_000 : 60_000,
+});
+
 export interface RunFilter { jobId?: number; state?: string; limit?: number }
-export const useRuns = (filter: RunFilter, poll = false) => useQuery({
+export const useRuns = (filter: RunFilter, poll = false, enabled = true) => useQuery({
   queryKey: keys.runs(filter),
+  enabled,
   queryFn: () => {
     const p = new URLSearchParams();
     if (filter.jobId) p.set('jobId', String(filter.jobId));
@@ -58,7 +68,7 @@ export const useRuns = (filter: RunFilter, poll = false) => useQuery({
   refetchInterval: (q) => (poll || q.state.data?.items.some((r) => r.state === 'queued' || r.state === 'running') ? 3_000 : 30_000),
 });
 
-export const useRun = (id: number) => useQuery({
+export const useRun = (id: number | string) => useQuery({
   queryKey: keys.run(id),
   queryFn: () => api.get<RunDetail>(`/runs/${id}`),
   refetchInterval: (q) => (q.state.data && (q.state.data.state === 'queued' || q.state.data.state === 'running') ? 2_000 : false),
