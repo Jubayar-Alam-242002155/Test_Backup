@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { RunState, RunStats } from '@gitvault/contracts';
 import { cn } from '../lib/cn';
 
@@ -59,6 +59,14 @@ export function BarChart<T extends { label: string; long: string }>({ data, seri
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const tableId = useId();
+  const plot = useRef<HTMLDivElement>(null);
+  // Touch: tapping anywhere else hides the day's figures again.
+  useEffect(() => {
+    if (hover === null) return;
+    const onDown = (e: PointerEvent) => { if (!plot.current?.contains(e.target as Node)) setHover(null); };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [hover]);
   const totals = data.map((d) => series.reduce((sum, s) => sum + value(d, s.key), 0));
   const max = niceMax(Math.max(0, ...totals));
   const ticks = [max, max / 2, 0];
@@ -83,7 +91,7 @@ export function BarChart<T extends { label: string; long: string }>({ data, seri
           ))}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="relative" style={{ height }} onPointerLeave={() => setHover(null)}>
+          <div ref={plot} className="relative" style={{ height }} onPointerLeave={() => setHover(null)}>
             {/* recessive grid */}
             {ticks.map((_, i) => (
               <div key={i} aria-hidden className={cn('absolute inset-x-0 border-t', i === ticks.length - 1 ? 'border-line-strong' : 'border-dashed border-line')} style={{ top: `${(i / (ticks.length - 1)) * 100}%` }} />
@@ -99,6 +107,7 @@ export function BarChart<T extends { label: string; long: string }>({ data, seri
                     tabIndex={0}
                     aria-label={`${d.long}: ${series.map((s) => `${s.name} ${unit(value(d, s.key))}`).join(', ')}`}
                     onPointerEnter={() => setHover(i)}
+                    onClick={() => setHover(i)} // a tap: the pointer "leaves" as soon as the finger lifts
                     onFocus={() => setHover(i)}
                     onBlur={() => setHover(null)}
                     className="group relative flex h-full min-w-0 flex-1 cursor-default flex-col justify-end rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -134,18 +143,19 @@ export function BarChart<T extends { label: string; long: string }>({ data, seri
           <div className="mt-2 flex h-4 gap-[3px] text-[11px] text-subtle sm:gap-1" aria-hidden>
             {data.map((d, i) => (
               <span key={i} className="relative min-w-0 flex-1">
-                {(data.length - 1 - i) % labelEvery === 0 && <span className={cn('absolute top-0 whitespace-nowrap', i === data.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2')}>{d.label}</span>}
+                {(data.length - 1 - i) % labelEvery === 0 && <span className={cn('absolute top-0 whitespace-nowrap', i === data.length - 1 - labelEvery && 'max-sm:hidden', i === data.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2')}>{d.label}</span>}
               </span>
             ))}
           </div>
         </div>
       </div>
       {footer}
-      <table id={tableId} className="sr-only">
+      {/* The wrapper is what hides it: a table ignores the 1px sr-only size and would widen the page. */}
+      <div id={tableId} className="sr-only"><table>
         <caption>{label}</caption>
         <thead><tr><th scope="col">Day</th>{series.map((s) => <th key={s.key} scope="col">{s.name}</th>)}</tr></thead>
         <tbody>{data.map((d, i) => <tr key={i}><th scope="row">{d.long}</th>{series.map((s) => <td key={s.key}>{value(d, s.key)}</td>)}</tr>)}</tbody>
-      </table>
+      </table></div>
     </figure>
   );
 }
