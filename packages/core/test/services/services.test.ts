@@ -199,6 +199,16 @@ describe('end-to-end: job → worker → backup (real git, fake GitHub)', () => 
     const restore = await c.queries.restore(job.id);
     expect(restore.branches[0]!.commands[0]).toContain('git clone --branch main');
     expect((await c.queries.runSteps(detail.id, 0)).items.length).toBeGreaterThan(3);
+
+    // Charts: totals and the recent finished runs, per job and across jobs.
+    const stats = await c.queries.stats(job.id, 30);
+    expect(stats.totals).toEqual({ runs: 1, succeeded: 1, problems: 0, queued: 0, running: 0, commitsAdded: 1 });
+    expect(stats.recent).toHaveLength(1);
+    expect(stats.recent[0]).toMatchObject({ jobId: job.id, state: 'succeeded', commitsAdded: 1 });
+    expect(stats.recent[0]!.durationMs).toBeGreaterThanOrEqual(0);
+    const dash = await c.queries.dashboard();
+    expect(dash.stats).toMatchObject({ archivedJobs: 0, days: 14, totals: { runs: 1, commitsAdded: 1 } });
+    await expect(c.queries.stats(job.id + 999, 30)).rejects.toMatchObject({ category: 'NOT_FOUND' });
   });
 
   it('force-push upstream → needs attention with an explanation; backup untouched', async () => {

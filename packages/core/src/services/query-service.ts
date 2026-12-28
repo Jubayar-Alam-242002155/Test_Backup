@@ -180,7 +180,23 @@ export class QueryService {
       else if (c.expiringSoon) banners.push({ kind: 'CREDENTIAL_EXPIRING', link: '/credentials', message: `Token "${c.label}" expires on ${c.expiresAt!.toISOString().slice(0, 10)}.` });
     }
     if (counts.needsAttention > 0) banners.push({ kind: 'JOBS_NEED_ATTENTION', link: '/', message: `${counts.needsAttention} job(s) need your attention.` });
-    return { worker, counts, jobs, banners, anyRunActive: await this.deps.runs.anyActive() };
+    const archivedJobs = (await this.deps.jobs.list(true)).filter((j) => j.archivedAt !== null).length;
+    return { worker, counts, jobs, banners, anyRunActive: await this.deps.runs.anyActive(), stats: { archivedJobs, ...(await this.stats(undefined, 14)) } };
+  }
+
+  /** Run totals and the finished runs of the last `days` days (one job, or all jobs), for charts. */
+  async stats(jobId: number | undefined, days: number) {
+    if (jobId !== undefined && !(await this.deps.jobs.get(jobId))) throw new GitVaultError('NOT_FOUND', 'Job not found.');
+    const since = new Date(this.deps.clock.now().getTime() - days * 86_400_000);
+    const [totals, rows] = await Promise.all([this.deps.runs.totals(jobId), this.deps.runs.finishedSince(since, jobId)]);
+    return {
+      days,
+      totals,
+      recent: rows.map((r) => ({
+        jobId: r.jobId, state: r.state, finishedAt: r.finishedAt, commitsAdded: r.commitsAdded,
+        durationMs: r.startedAt ? r.finishedAt.getTime() - r.startedAt.getTime() : null,
+      })),
+    };
   }
 
   /** FR-REC-1/2: copyable commands to restore from the backup. */

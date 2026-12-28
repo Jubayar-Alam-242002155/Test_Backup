@@ -88,6 +88,10 @@ export function jobRoutes(c: Container): Router {
     res.status(created ? 202 : 200).json({ run: summary, created });
   });
 
+  r.get('/jobs/:id/stats', async (req, res) => {
+    res.json(await c.queries.stats(parse(IdParam, req.params.id), 30));
+  });
+
   r.get('/jobs/:id/restore', async (req, res) => {
     res.json(await c.queries.restore(parse(IdParam, req.params.id)));
   });

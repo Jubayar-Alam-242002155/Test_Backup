@@ -1,6 +1,17 @@
 import { z } from 'zod';
-import { IsoDate } from './common';
+import { Id, IsoDate, RunState } from './common';
 import { jobSummary } from './jobs';
+
+/** Run totals plus every finished run of the last `days` days (the browser buckets them by local day). */
+export const runStats = z.object({
+  days: z.number().int(),
+  totals: z.object({
+    runs: z.number().int(), succeeded: z.number().int(), problems: z.number().int(),
+    queued: z.number().int(), running: z.number().int(), commitsAdded: z.number().int(),
+  }),
+  recent: z.array(z.object({ jobId: Id, state: RunState, finishedAt: IsoDate, commitsAdded: z.number().int().nullable(), durationMs: z.number().int().nullable() })),
+});
+export type RunStats = z.infer<typeof runStats>;
 
 export const dashboard = z.object({
   worker: z.object({ lastBeatAt: IsoDate.nullable(), healthy: z.boolean(), version: z.string().nullable() }),
@@ -12,6 +23,7 @@ export const dashboard = z.object({
     link: z.string().nullable(),
   })),
   anyRunActive: z.boolean(),
+  stats: runStats.extend({ archivedJobs: z.number().int() }),
 });
 export type Dashboard = z.infer<typeof dashboard>;
 
