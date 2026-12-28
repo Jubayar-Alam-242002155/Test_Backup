@@ -115,7 +115,7 @@ npm run build
 npm start            # web + worker in one terminal; Ctrl+C stops both
 ```
 
-- To start GitVault with the PC (Linux, macOS, Windows through WSL2), see step 7 of *Getting started* in the [README](../README.md#step-7-start-gitvault-when-the-pc-turns-on).
+- To start GitVault with the PC (Linux, macOS, Windows through WSL2), see [Start GitVault when the PC turns on](guide/autostart.md).
 - Settings are in `.env` (every variable is explained in `.env.example`). Real environment variables override it, and `GITVAULT_ENV_FILE` selects another file.
 - Relative paths are relative to the GitVault folder; `~/` is the home folder.
 - `GITVAULT_ALLOWED_HOSTS` defaults to `localhost:<port>,127.0.0.1:<port>`, so changing `GITVAULT_PORT` is enough.
