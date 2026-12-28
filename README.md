@@ -16,6 +16,7 @@ GitVault runs in Docker on your own PC, and you use it in the browser at `http:/
 - [Screenshots](#screenshots)
 - [Getting started](#getting-started)
 - [Creating your first backup](#creating-your-first-backup)
+- [How GitVault uses your GitHub credentials](#how-gitvault-uses-your-github-credentials)
 - [Restoring from a backup](#restoring-from-a-backup)
 - [Configuration](#configuration)
 - [Architecture](#architecture)
@@ -54,7 +55,7 @@ It also works the other way round: you can push your own repository into one whe
 | **Schedules** | Every N hours, once a day at a set time, or cron. Runs missed while your PC was off are caught up once at startup |
 | **Retries and recovery** | Temporary failures retry after 1, 5 and 15 minutes. GitHub rate limits are respected. Runs interrupted by a crash or shutdown are detected and retried |
 | **Verification** | After every push, the destination branch is read back from GitHub and compared with the expected commit |
-| **Monitoring** | Dashboard with job health, run history, a live log per run, and banners for an offline worker, expiring tokens or jobs needing attention |
+| **Monitoring** | Overview with charts (backups per day by outcome, commits backed up per day), the next scheduled backups, running/queued/paused/archived counts, success rate, system health, recent activity and what needs attention; a statistics section on every repository page (runs, success rate, commits, average duration, 30-day charts); full run history with a live log per run; an activity monitor with the worker's status, running backups and the audit log; banners for an offline worker, expiring tokens or jobs needing attention |
 | **Plain-language explanations** | Every problem comes with what happened and what to do next |
 | **Restore help** | Copy-paste `git clone` commands for each backed-up branch, with the commit to check |
 | **LFS and submodule detection** | Detected and flagged. A backup with them is never reported as complete |
@@ -63,7 +64,7 @@ It also works the other way round: you can push your own repository into one whe
 | **Audit log** | Logins, credential changes, job changes and backup downloads are recorded |
 | **Manage and search** | Edit or delete any job from the list or its page (deleting never touches the backup repository). Search jobs by name, source or destination and filter by health; search run history by job name, error or `#run` |
 | **MySQL, Laravel-style** | Data lives in MySQL, configured with `DB_*` in `.env` like a Laravel app; browse it in phpMyAdmin. The database and tables are created automatically |
-| **Glass UI** | Frosted-glass interface in light and dark mode, following your OS setting |
+| **Interface** | A frosted-glass developer-tool design with animated page changes and sliding active tabs, in light and dark mode (follows your OS, or choose in Preferences). Keyboard and screen-reader friendly, works on phones, long paths truncate with copy buttons |
 
 ## How it works
 
@@ -94,6 +95,10 @@ History is protected in three independent layers: the decision rules above; ever
 | Choose branches | Schedule and confirm |
 |---|---|
 | ![Branch selection](docs/screenshots/wizard-branches.png) | ![Schedule](docs/screenshots/wizard-schedule.png) |
+
+| Dark mode | On a phone |
+|---|---|
+| ![Overview in dark mode](docs/screenshots/dashboard-dark.png) | ![Repositories on a phone](docs/screenshots/mobile.png) |
 
 | Source was force-pushed: the job stops | What happened and what to do |
 |---|---|
@@ -247,7 +252,7 @@ In another terminal, `curl http://127.0.0.1:8080/api/health` returns `"status":"
 
 Go to **http://127.0.0.1:8080** (or your port) and **create the owner account**: a username and a password of at least 12 characters. You are the only user.
 
-✅ **Check:** you land on the **Dashboard** and the top bar shows **Worker online**.
+✅ **Check:** you land on the **Overview** and the bottom of the sidebar shows **Worker online**.
 
 Now follow [Creating your first backup](#creating-your-first-backup).
 
@@ -265,7 +270,7 @@ Now follow [Creating your first backup](#creating-your-first-backup).
 
 ```bash
 cd GitVault
-# 1. Back up the database first: Settings → GitVault database backup, or phpMyAdmin → Export
+# 1. Back up the database first: Security → Export GitVault's database, or phpMyAdmin → Export
 git pull
 npm ci --ignore-scripts
 npm run build
@@ -346,6 +351,72 @@ Details and trade-offs are in [docs/11-local-sources.md](docs/11-local-sources.m
 3. In GitVault: **Credentials → Add token**. It's checked with GitHub before being saved.
 4. **Jobs → New backup job**: choose the source repository, the destination, the branches and a schedule, and say who authorized the backup. The draft is validated by the server as you go. The first backup starts right away.
 
+## How GitVault uses your GitHub credentials
+
+A repository URL only says *where* a repository is. To read a private repository or push a backup,
+GitHub also needs to know *who you are*, and that account needs access to the repository. GitVault
+never asks for your GitHub password. It gets access in one of two ways, chosen per backup job:
+
+| | Your computer's git login | A GitHub token saved in GitVault |
+|---|---|---|
+| Used for | A folder on this computer as the source, any git URL as the destination | GitHub repositories picked from the list |
+| What GitVault stores | Nothing: no password, key or token | The token, encrypted |
+| Where the secret lives | Your SSH key or your git credential manager, as today | GitVault's database, encrypted with the key in `data/master_key` |
+| Works in Docker | No (the container can't see your login) | Yes |
+
+### 1. Your computer's git login (no token)
+
+GitVault runs the real `git` program **as your user**, the same way you do in a terminal. It uses
+your home folder, your global git settings and your credential helper, and it passes on the
+variables SSH needs (such as `SSH_AUTH_SOCK`). Your keys and passwords stay where they are.
+GitVault never reads, copies or stores them.
+
+So your computer must **already be logged in to GitHub with git**, with an account that can read the
+source and write to the backup repository. Set up one of these once:
+
+- **SSH key** (use `git@github.com:you/repo.git` URLs):
+  ```bash
+  ssh-keygen -t ed25519 -C "my PC"          # skip if you already have a key
+  cat ~/.ssh/id_ed25519.pub                 # copy this into GitHub → Settings → SSH and GPG keys
+  ssh -T git@github.com                     # should greet you by your GitHub username
+  ```
+  If the key has a passphrase, load it into the SSH agent (`ssh-add`) before starting GitVault.
+- **HTTPS with a credential manager** (use `https://github.com/you/repo.git` URLs): install the
+  [GitHub CLI](https://cli.github.com/) and run `gh auth login`, then `gh auth setup-git`. Or use
+  [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager).
+
+**Check it before creating the job.** This must work in your terminal **without asking for anything**:
+
+```bash
+git ls-remote git@github.com:you/app-backup.git     # or the https:// URL you will use
+```
+
+Things to know:
+
+- GitVault turns password prompts off (`GIT_TERMINAL_PROMPT=0`): a backup can't stop and wait for
+  you to type. If git would ask for a password or passphrase, the backup fails with an
+  authentication error instead. Fix the login, then press **Run now**.
+- Start GitVault (`npm start`) from your own desktop session. A system service or cron job may not
+  see your SSH agent or credential manager.
+- The **Check** buttons in the wizard run exactly this test for the folder and the destination URL.
+
+### 2. A GitHub token saved in GitVault
+
+1. Create a fine-grained token on GitHub (see [With GitHub tokens](#with-github-tokens-works-in-docker-no-clone-needed)) and paste it on the **GitHub accounts** page.
+2. GitVault asks GitHub who the token belongs to and what it can access. **If GitHub rejects it, nothing is saved.**
+3. The token is encrypted with **AES-256-GCM** before it reaches the database. The key is the
+   `data/master_key` file, not the database, so a database export alone can't reveal a token.
+   Each encrypted token is tied to its own row and can't be copied onto another.
+4. The token is **never sent back to the browser**. The UI only shows its label, its GitHub user
+   and its last 4 characters.
+5. During a backup, git gets the token through a small helper program (git's *askpass*) via
+   environment variables. The token is never put in a URL, on a command line or in a log, and only
+   HTTPS is allowed in this mode.
+6. Adding, replacing and deleting tokens is recorded in the audit log (**Activity monitor**).
+   Replacing a token with one from a different GitHub user needs your confirmation.
+7. Keep `data/master_key` safe and back it up. Without it, saved tokens can't be decrypted and
+   you would need to add them again.
+
 ## Restoring from a backup
 
 Your backup is a normal GitHub repository, so you restore it with plain Git. **Job → Restore** shows the exact commands for each branch:
@@ -356,7 +427,7 @@ cd api-backup-main
 git log -1 --format=%H     # compare with the commit shown in GitVault
 ```
 
-GitVault's own data (jobs, history, encrypted tokens) can be downloaded from **Settings → GitVault database backup** as a `.sql` file. To restore it, start GitVault once on an empty database so it creates the tables, stop it, and import the file in phpMyAdmin (**Import** tab). You also need the same master key. phpMyAdmin's **Export** tab or `mysqldump gitvault` work as well.
+GitVault's own data (jobs, history, encrypted tokens) can be downloaded from **Security → Export GitVault's database** as a `.sql` file. To restore it, start GitVault once on an empty database so it creates the tables, stop it, and import the file in phpMyAdmin (**Import** tab). You also need the same master key. phpMyAdmin's **Export** tab or `mysqldump gitvault` work as well.
 
 ## Configuration
 
@@ -486,7 +557,8 @@ npm run build && npm run test:e2e     # needs Chrome and MySQL
 
 GitVault holds tokens with access to source code, so security was part of the design from the start. It was audited in [docs/09-security-audit.md](docs/09-security-audit.md).
 
-- **Tokens**: AES-256-GCM encrypted at rest with a separate master key file; validated with GitHub before saving; never returned by the API, written to logs, put in URLs or on command lines (git receives them through an askpass helper).
+- **Tokens**: AES-256-GCM encrypted at rest with a separate master key file; validated with GitHub before saving; never returned by the API, written to logs, put in URLs or on command lines (git receives them through an askpass helper). See [How GitVault uses your GitHub credentials](#how-gitvault-uses-your-github-credentials).
+- **No ids in addresses**: links use an encrypted code (`/jobs/Xk3…`, 22 characters, derived from the master key) instead of database numbers; edited or guessed codes are rejected. This hides how many jobs and runs exist; access itself is still protected by the login.
 - **Login**: Argon2id password hashing; lockout after 5 failed attempts for 15 minutes; only a hash of the session token is stored; HttpOnly, SameSite=Strict cookie.
 - **Browser protections**: Host allow-list against DNS rebinding, Origin checks against CSRF, JSON-only API, strict Content Security Policy, no-store caching.
 - **Git safety**: no shell; hooks and user git config disabled; HTTPS only; timeouts on every git command.
