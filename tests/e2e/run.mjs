@@ -148,12 +148,17 @@ async function main() {
   await c.check('develop');
   await shot('wizard-branches');
   await c.click('Next');
-  await c.type('#auth', 'Me, e2e test');
+  // "Whose code": someone else's needs a note of who allowed it; Create stays off until it's filled in.
+  await c.waitText('Whose code is this?');
+  await c.check("Someone else's code");
+  await c.waitFor(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Create job').disabled`, 'Create job disabled without a permission note');
+  await c.type('#auth-by', 'Team lead, e2e test');
   await c.waitFor(`![...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Create job').disabled`, 'server validation to pass');
   await shot('wizard-confirm');
   await c.click('Create job');
   await c.waitText('Recent runs');
-  log('job created via the wizard (server-validated), first run queued');
+  await c.waitText("Someone else's code · permission from Team lead, e2e test");
+  log('job created via the wizard (server-validated, permission recorded), first run queued');
 
   // ---- 4. the worker backs it up
   const deadline = Date.now() + 30_000;
@@ -254,10 +259,11 @@ async function main() {
   await c.click('Next');
   await c.check('main');
   await c.click('Next');
-  await c.type('#auth', 'Me, my own clone');
+  // "My own code" is the default: nothing to type.
   await c.waitFor(`![...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Create job').disabled`, 'server validation to pass (local job)');
   await c.click('Create job');
   await c.waitText('Recent runs');
+  await c.waitText('My own code');
   const originMain = () => git(work, 'rev-parse', 'refs/remotes/origin/main');
   const d3 = Date.now() + 30_000;
   while (Date.now() < d3 && head(localBackup, 'main') !== originMain()) await new Promise((r) => setTimeout(r, 300));
