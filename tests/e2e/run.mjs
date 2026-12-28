@@ -313,8 +313,26 @@ async function main() {
   await c.viewport(390, 844);
   await c.goto(`${base}/jobs`);
   await c.waitText('acme/api backup');
-  if (await c.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('the repositories page overflows horizontally on a phone');
   await shot('mobile-repositories');
+  // Every screen fits a small phone, and no control is too small for a finger.
+  for (const path of ['/', '/jobs', new URL(jobUrl).pathname, '/runs', '/activity', '/credentials', '/policies', '/security', '/preferences', '/jobs/new']) {
+    await c.viewport(360, 740);
+    await c.goto(base + path);
+    await c.waitFor(`!!document.querySelector('main h1') && !document.querySelector('main .skeleton')`, `${path} to load on a phone`);
+    const wide = await c.evaluate('document.documentElement.scrollWidth - window.innerWidth');
+    if (wide > 0) throw new Error(`${path} overflows a 360 px phone by ${wide} px`);
+    const small = await c.evaluate(`[...document.querySelectorAll('main button, main input:not([type=checkbox]):not([type=radio]), main select')]
+      .filter((e) => e.offsetParent !== null && !e.closest('figure') && !e.classList.contains('tap') && e.offsetHeight < 40) // layout size: the page's entry animation scales it
+      .map((e) => e.getAttribute('aria-label') || e.innerText || e.id).join(', ')`);
+    if (small) throw new Error(`${path} has controls that are too small to tap: ${small}`);
+  }
+  await c.evaluate(`document.querySelector('nav[aria-label="Quick navigation"] a[href="/runs"]').click()`);
+  await c.waitFor(`location.pathname === '/runs' && document.querySelector('nav[aria-label="Quick navigation"] [aria-current=page]')?.innerText.trim() === 'History'`, 'the phone tab bar to open Backup history');
+  await c.viewport(820, 1100);
+  await c.goto(`${base}/jobs`);
+  await c.waitText('acme/api backup');
+  if (await c.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('the repositories page overflows on a tablet');
+  await c.viewport(390, 844);
   await c.evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`);
   await c.waitFor(`!!document.querySelector('dialog[open] nav[aria-label=Main]')`, 'the mobile navigation drawer');
   await new Promise((r) => setTimeout(r, 400)); // drawer slide-in
@@ -327,7 +345,7 @@ async function main() {
   await c.evaluate(`document.querySelector('button[aria-label="Account"]').click()`);
   await c.click('Log out');
   await c.waitText('Sign in to GitVault');
-  log('activity, policies, security, phone layout (no overflow, drawer) and logout work');
+  log('activity, policies, security, phone and tablet layout (no overflow, tap sizes, tab bar, drawer) and logout work');
 
   if (c.consoleErrors.length) throw new Error(`browser console errors:\n${c.consoleErrors.join('\n')}`);
   log('no browser console errors (CSP violations would appear here)');
