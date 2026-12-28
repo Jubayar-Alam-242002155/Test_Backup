@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { GitCheckResponse, LocalInspectResponse } from '@gitvault/contracts';
 import { api, errorMessage } from '../lib/api';
-import { Alert, Badge, Button, Field, Input, Select, cn } from './ui';
+import { Alert, Badge, Button, Check, ChoiceCard, Field, Input, Select } from './ui';
 
 export interface LocalSourceState {
   path: string;
@@ -23,12 +23,7 @@ export function localBranches(s: LocalSourceState): { name: string; isDefault: b
 }
 
 function Choice({ checked, onChange, title, children }: { checked: boolean; onChange: () => void; title: string; children: ReactNode }) {
-  return (
-    <label className={cn('flex cursor-pointer gap-3 rounded-xl border p-3 text-sm', checked ? 'border-brand-600 bg-brand-50 dark:bg-brand-800/20' : 'border-white/60 dark:border-white/10')}>
-      <input type="radio" className="mt-1" checked={checked} onChange={onChange} />
-      <span><b>{title}</b><span className="block text-slate-600 dark:text-slate-400">{children}</span></span>
-    </label>
-  );
+  return <ChoiceCard name="ref-mode" checked={checked} onChange={onChange} title={title}>{children}</ChoiceCard>;
 }
 
 /** A git clone on this computer. GitVault reads it with your own git login; no token needed. */
@@ -89,17 +84,15 @@ export function LocalSourcePicker({ value, onChange }: { value: LocalSourceState
                       {info.remotes.map((r) => <option key={r.name} value={r.name}>{r.name} — {r.url}</option>)}
                     </Select>
                   </Field>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input type="checkbox" className="mt-1" checked={value.fetchFirst} onChange={(e) => onChange({ ...value, fetchFirst: e.target.checked })} />
-                    <span>Run <code>git fetch {value.remote}</code> in this folder before each scheduled backup, so teammates' new commits are included. It only updates <code>{value.remote}/*</code>; your branches and files are not touched.</span>
-                  </label>
+                  <Check checked={value.fetchFirst} onChange={(c) => onChange({ ...value, fetchFirst: c })}
+                    label={<>Run <code className="text-[12.5px]">git fetch {value.remote}</code> before each scheduled backup</>}
+                    description={<>So teammates' new commits are included. It only updates <code className="text-[12px]">{value.remote}/*</code>; your branches and files are not touched.</>} />
                 </div>
               )
           )}
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={value.watchChanges} onChange={(e) => onChange({ ...value, watchChanges: e.target.checked })} />
-            <span>Back up automatically within about a minute when a selected branch gets new commits (after you commit, pull or fetch). The schedule still runs as a safety net.</span>
-          </label>
+          <Check checked={value.watchChanges} onChange={(c) => onChange({ ...value, watchChanges: c })}
+            label="Back up automatically when a selected branch gets new commits"
+            description="Within about a minute of a commit, pull or fetch. The schedule still runs as a safety net." />
         </>
       )}
     </div>
@@ -143,8 +136,8 @@ export function GitDestinationPicker({ value, onChange }: { value: GitDestinatio
           <div className="space-y-2">
             <p className="text-sm font-medium">Is this repository yours?</p>
             <div className="flex flex-wrap gap-4 text-sm">
-              <label className="flex items-center gap-2"><input type="radio" checked={value.ownership === 'owned'} onChange={() => onChange({ ...value, ownership: 'owned' })} /> Yes, it's mine <Badge tone="green">owned</Badge></label>
-              <label className="flex items-center gap-2"><input type="radio" checked={value.ownership === 'shared'} onChange={() => onChange({ ...value, ownership: 'shared' })} /> No, I'm a collaborator <Badge tone="blue">shared</Badge></label>
+              <Check type="radio" name="dest-ownership" checked={value.ownership === 'owned'} onChange={() => onChange({ ...value, ownership: 'owned' })} label={<>Yes, it's mine <Badge tone="success">owned</Badge></>} />
+              <Check type="radio" name="dest-ownership" checked={value.ownership === 'shared'} onChange={() => onChange({ ...value, ownership: 'shared' })} label={<>No, I'm a collaborator <Badge tone="info">shared</Badge></>} />
             </div>
           </div>
           <Alert kind="warn">GitVault can't check whether this repository is private. Make sure it is before backing up company or client code.</Alert>

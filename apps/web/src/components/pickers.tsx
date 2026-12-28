@@ -4,6 +4,7 @@ import type { Branch, Repository, Schedule } from '@gitvault/contracts';
 import { api, errorMessage } from '../lib/api';
 import { browserTimeZone, relativeTime } from '../lib/format';
 import { keys, useCredentials } from '../lib/queries';
+import { Icon } from './icons';
 import { Alert, Badge, Button, Input, Loading, Select, cn } from './ui';
 
 export function CredentialSelect({ value, onChange, id }: { value: number | null; onChange: (id: number) => void; id?: string }) {
@@ -62,8 +63,8 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
         <Input placeholder="Search repositories…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button variant="secondary" onClick={() => void refresh()} title={`Cached ${relativeTime(q.data.cachedAt)}`}>Refresh</Button>
       </div>
-      <ul className="max-h-72 divide-y divide-white/50 overflow-y-auto rounded-xl border border-white/60 dark:divide-white/10 dark:border-white/10" role="listbox">
-        {items.length === 0 && <li className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">No matching repositories.</li>}
+      <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-surface" role="listbox" aria-label="Repositories">
+        {items.length === 0 && <li className="px-3 py-4 text-sm text-muted">No matching repositories.</li>}
         {items.map((r) => {
           const blocked = r.archived ? 'archived' : needPush && !r.permissions.push ? 'no write access' : null;
           return (
@@ -74,14 +75,14 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
                 aria-selected={value === r.githubId}
                 disabled={!!blocked}
                 onClick={() => onChange(r)}
-                className={cn('flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50',
-                  value === r.githubId ? 'bg-brand-50 dark:bg-brand-800/30' : 'hover:bg-white/40 dark:hover:bg-white/5')}
+                className={cn('flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                  value === r.githubId ? 'bg-accent-soft' : 'hover:bg-hover')}
               >
-                <span className="min-w-0 truncate font-mono">{r.fullName}</span>
+                <span className="flex min-w-0 items-center gap-2">{value === r.githubId && <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-accent-text" />}<span className="min-w-0 truncate font-mono text-[13px] text-fg">{r.fullName}</span></span>
                 <span className="flex shrink-0 gap-1">
-                  {blocked && <Badge tone="slate">{blocked}</Badge>}
-                  <Badge tone={r.visibility === 'public' ? 'amber' : 'slate'}>{r.visibility}</Badge>
-                  <Badge tone={r.ownership === 'owned' ? 'green' : 'blue'}>{r.ownership}</Badge>
+                  {blocked && <Badge>{blocked}</Badge>}
+                  <Badge tone={r.visibility === 'public' ? 'warning' : 'neutral'}>{r.visibility}</Badge>
+                  <Badge tone={r.ownership === 'owned' ? 'success' : 'info'}>{r.ownership}</Badge>
                 </span>
               </button>
             </li>
@@ -89,12 +90,12 @@ export function RepoPicker({ credentialId, value, onChange, needPush }: { creden
         })}
       </ul>
       <details className="text-sm">
-        <summary className="cursor-pointer text-slate-600 dark:text-slate-400">Not in the list? Paste its GitHub URL</summary>
+        <summary className="cursor-pointer text-muted hover:text-fg">Not in the list? Paste its GitHub URL</summary>
         <div className="mt-2 flex gap-2">
           <Input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
           <Button variant="secondary" loading={resolving} disabled={!url.trim()} onClick={() => void resolve()}>Find</Button>
         </div>
-        {urlError && <p className="mt-1 text-sm text-red-600">{urlError}</p>}
+        {urlError && <p className="mt-1.5 text-[13px] text-danger-text" role="alert">{urlError}</p>}
       </details>
     </div>
   );
@@ -136,31 +137,31 @@ export function BranchPicker({ credentialId, githubId, branches, ownership, valu
         <Alert kind="info">The destination is not yours, so backups go to branches named <code>{SHARED_PREFIX}…</code>. GitVault never touches the other branches there.</Alert>
       )}
       <Input placeholder="Filter branches…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="max-h-96 divide-y divide-white/50 overflow-y-auto rounded-xl border border-white/60 dark:divide-white/10 dark:border-white/10">
+      <div className="max-h-96 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-surface">
         {items.map((b) => {
           const m = selected.get(b.name);
           const idx = value.findIndex((x) => x.source === b.name);
           return (
-            <div key={b.name} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
-              <label className={cn('flex min-w-0 flex-1 items-center gap-2', !b.selectable && 'opacity-50')}>
-                <input type="checkbox" checked={!!m} disabled={!b.selectable && !m} onChange={() => toggle(b.name)} />
-                <span className="truncate font-mono">{b.name}</span>
-                {b.isDefault && <Badge tone="blue">default</Badge>}
-                {b.reason && <span className="text-xs text-slate-600 dark:text-slate-400">{b.reason}</span>}
+            <div key={b.name} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm transition-colors', m ? 'bg-accent-soft/60' : 'hover:bg-hover')}>
+              <label className={cn('flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5', !b.selectable && 'cursor-not-allowed opacity-50')}>
+                <input type="checkbox" className="h-4 w-4 shrink-0" checked={!!m} disabled={!b.selectable && !m} onChange={() => toggle(b.name)} />
+                <span className="truncate font-mono text-[13px] text-fg" title={b.name}>{b.name}</span>
+                {b.isDefault && <Badge tone="info">default</Badge>}
+                {b.reason && <span className="text-xs text-muted">{b.reason}</span>}
               </label>
               {m && (
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-500">→</span>
-                  <Input className="h-8 w-56 font-mono" value={m.destination} onChange={(e) => setDest(b.name, e.target.value)} aria-label={`Destination for ${b.name}`} aria-invalid={idx >= 0 && !!issues?.[idx]} />
+                  <Icon name="arrowRight" className="h-3.5 w-3.5 text-subtle" />
+                  <Input className="h-8 w-48 font-mono sm:w-56" value={m.destination} onChange={(e) => setDest(b.name, e.target.value)} aria-label={`Destination for ${b.name}`} aria-invalid={idx >= 0 && !!issues?.[idx]} />
                 </div>
               )}
-              {idx >= 0 && issues?.[idx] && <p className="w-full text-xs text-red-600">{issues[idx]}</p>}
+              {idx >= 0 && issues?.[idx] && <p className="w-full pl-6.5 text-xs text-danger-text" role="alert">{issues[idx]}</p>}
             </div>
           );
         })}
-        {items.length === 0 && <p className="px-3 py-4 text-sm text-slate-600 dark:text-slate-400">No branches.</p>}
+        {items.length === 0 && <p className="px-3 py-4 text-sm text-muted">No branches match.</p>}
       </div>
-      <p className="text-xs text-slate-600 dark:text-slate-400">{value.length} selected. Each run copies the whole branch history (including teammates' commits), fast-forward only.</p>
+      <p className="text-xs text-muted"><b className="font-medium text-fg">{value.length} selected.</b> Each run copies the whole branch history (including teammates' commits), fast-forward only.</p>
     </div>
   );
 }
@@ -190,7 +191,7 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
             {PRESETS.map((m) => <option key={m} value={m}>{m >= 1440 ? `${m / 1440} day` : `${m / 60} hour${m === 60 ? '' : 's'}`}</option>)}
             {!PRESETS.includes(value.minutes) && <option value="custom">{value.minutes} minutes</option>}
           </Select>
-          <span className="text-slate-600 dark:text-slate-400">or</span>
+          <span className="text-muted">or</span>
           <Input type="number" min={15} max={10080} className="h-9 w-24" value={value.minutes}
             onChange={(e) => onChange({ kind: 'interval', minutes: Number(e.target.value) || 15 })} aria-label="Minutes" /> minutes
         </div>
@@ -205,7 +206,7 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Input className="h-9 w-48 font-mono" value={value.expression} onChange={(e) => onChange({ ...value, expression: e.target.value })} aria-label="Cron expression" />
           <Input className="h-9 w-56" value={value.tz} onChange={(e) => onChange({ ...value, tz: e.target.value })} aria-label="Time zone" />
-          <span className="text-xs text-slate-600 dark:text-slate-400">minute hour day month weekday; at most every 15 minutes</span>
+          <span className="text-xs text-muted">minute hour day month weekday; at most every 15 minutes</span>
         </div>
       )}
     </div>

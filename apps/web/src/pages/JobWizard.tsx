@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import type { JobDetail, Repository, Schedule, ValidateJobResponse } from '@gitvault/contracts';
 import { BranchPicker, CredentialSelect, RepoPicker, ScheduleEditor, type MappingRow } from '../components/pickers';
 import { emptyGitDestination, emptyLocalSource, GitDestinationPicker, localBranches, LocalSourcePicker, type GitDestinationState, type LocalSourceState } from '../components/local-pickers';
-import { Alert, Badge, Button, Card, Field, Input, PageHeader, Textarea, cn } from '../components/ui';
+import { Icon, type IconName } from '../components/icons';
+import { Alert, Badge, Button, Card, Check, Field, Input, LinkButton, PageHeader, Textarea, cn } from '../components/ui';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { dateTime, describeSchedule } from '../lib/format';
 
@@ -38,6 +39,14 @@ export function JobWizardPage() {
   const [runImmediately, setRunImmediately] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const started = !!(local.info || source.repo || gitDest.checked || dest.repo);
+  // Warn before a reload or tab close throws away a half-filled wizard.
+  useEffect(() => {
+    if (!started || saving) return;
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [started, saving]);
 
   // Destination ownership decides the default branch names; re-derive when it changes.
   const ownership = destKind === 'git' ? gitDest.ownership : (dest.repo?.ownership ?? 'owned');
@@ -98,7 +107,7 @@ export function JobWizardPage() {
         enabled: true, runImmediately,
       });
       await qc.invalidateQueries();
-      navigate(`/jobs/${job.id}`);
+      navigate(`/jobs/${job.ref}`);
     } catch (e) {
       setSaveError(e instanceof ApiError && e.fields.length ? e.fields.map((f) => `${f.path}: ${f.message}`).join(' · ') : errorMessage(e));
     } finally {
@@ -108,25 +117,41 @@ export function JobWizardPage() {
 
   return (
     <>
-      <PageHeader title="New backup job" subtitle="One-way, fast-forward-only copy of selected branches with full history." actions={<Link to="/jobs"><Button variant="ghost">Cancel</Button></Link>} />
-      <ol className="mb-6 flex flex-wrap gap-2 text-sm">
-        {STEPS.map((s, i) => (
-          <li key={s}>
-            <button type="button" disabled={i > step} onClick={() => setStep(i)}
-              className={cn('rounded-full px-3 py-1', i === step ? 'bg-brand-700 text-white' : i < step ? 'bg-brand-100 text-brand-800 dark:bg-brand-800/40 dark:text-brand-300' : 'bg-white/60 text-slate-600 dark:text-slate-400 dark:bg-white/10')}>
-              {i + 1}. {s}
-            </button>
-          </li>
-        ))}
-      </ol>
+      <PageHeader
+        back={{ to: '/jobs', label: 'Repositories' }}
+        title="New backup"
+        description="A one-way, fast-forward-only copy of selected branches, with full history."
+        actions={<LinkButton to="/jobs" variant="ghost">Cancel</LinkButton>}
+      />
+      <nav aria-label="Progress" className="mb-5">
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
+          {STEPS.map((s, i) => {
+            const done = i < step;
+            return (
+              <li key={s} className="flex items-center gap-2">
+                <button type="button" disabled={i > step} onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined}
+                  className={cn('flex h-8 cursor-pointer items-center gap-2 rounded-lg pl-1.5 pr-2.5 text-[13px] transition-colors disabled:cursor-default',
+                    i === step ? 'glass font-semibold text-fg' : done ? 'text-fg hover:bg-hover-strong' : 'text-muted')}>
+                  <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums',
+                    done ? 'bg-accent text-accent-fg' : i === step ? 'bg-accent-soft text-accent-text ring-1 ring-accent' : 'bg-sunken text-muted')}>
+                    {done ? <Icon name="check" className="h-3 w-3" /> : i + 1}
+                  </span>
+                  {s}
+                </button>
+                {i < STEPS.length - 1 && <Icon name="chevronRight" className="h-3.5 w-3.5 text-subtle" />}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
       <Card>
         {step === 0 && (
           <div className="space-y-5">
-            <KindToggle value={sourceKind} onChange={setSourceKind} options={[['local', 'A folder on this computer'], ['github', 'GitHub, with a token']]} />
+            <KindToggle label="Source type" value={sourceKind} onChange={setSourceKind} options={[['local', 'A folder on this computer', 'folder'], ['github', 'GitHub, with a token', 'github']]} />
             {sourceKind === 'local' ? <LocalSourcePicker value={local} onChange={setLocal} /> : (
               <>
-                <p className="text-sm text-slate-600 dark:text-slate-400">Which repository do you want to back up? Use a token that can <b>read</b> it.</p>
+                <p className="text-sm text-muted">Which repository do you want to back up? Use a token that can <b>read</b> it.</p>
                 <Field label="Token" htmlFor="src-cred"><CredentialSelect id="src-cred" value={source.credentialId} onChange={(id) => setSource({ credentialId: id, repo: null })} /></Field>
                 {source.credentialId && <RepoPicker credentialId={source.credentialId} value={source.repo?.githubId ?? null} onChange={(r) => { setSource({ ...source, repo: r }); setMappings([]); }} />}
                 {source.repo && <Alert kind="info">Selected <b className="font-mono">{source.repo.fullName}</b> ({source.repo.visibility}).</Alert>}
@@ -137,21 +162,21 @@ export function JobWizardPage() {
 
         {step === 1 && (
           <div className="space-y-5">
-            <KindToggle value={destKind} onChange={setDestKind} options={[['git', 'A git URL, with my git login'], ['github', 'GitHub, with a token']]} />
+            <KindToggle label="Destination type" value={destKind} onChange={setDestKind} options={[['git', 'A git URL, with my git login', 'link'], ['github', 'GitHub, with a token', 'github']]} />
             {destKind === 'git' ? <GitDestinationPicker value={gitDest} onChange={setGitDest} /> : (<>
-            <p className="text-sm text-slate-600 dark:text-slate-400">Where should the backup go? It must be an existing repository the token can <b>write</b> to. Create an empty private repository on GitHub first if needed.</p>
+            <p className="text-sm text-muted">Where should the backup go? It must be an existing repository the token can <b>write</b> to. Create an empty private repository on GitHub first if needed.</p>
             <Field label="Token" htmlFor="dst-cred"><CredentialSelect id="dst-cred" value={dest.credentialId} onChange={(id) => setDest({ credentialId: id, repo: null })} /></Field>
             {dest.credentialId && <RepoPicker credentialId={dest.credentialId} needPush value={dest.repo?.githubId ?? null} onChange={(r) => setDest({ ...dest, repo: r })} />}
             {dest.repo && (
               <div className="space-y-3">
                 <Alert kind="info">
-                  Selected <b className="font-mono">{dest.repo.fullName}</b> · <Badge tone={dest.repo.ownership === 'owned' ? 'green' : 'blue'}>{dest.repo.ownership}</Badge>
+                  Selected <b className="font-mono">{dest.repo.fullName}</b> · <Badge tone={dest.repo.ownership === 'owned' ? 'success' : 'info'}>{dest.repo.ownership}</Badge>
                   {dest.repo.ownership === 'shared' && <> Backups will be written only to <code>gitvault/…</code> branches.</>}
                 </Alert>
                 {dest.repo.visibility === 'public' && (
                   <Alert kind="warn" title="This destination is PUBLIC">
                     Anyone on the internet could read the backed-up code. Never back up company or client code to a public repository.
-                    <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={allowPublic} onChange={(e) => setAllowPublic(e.target.checked)} /> I understand and the source code may be public.</label>
+                    <div className="mt-2"><Check checked={allowPublic} onChange={setAllowPublic} label="I understand, and this source code may be public." /></div>
                   </Alert>
                 )}
               </div>
@@ -173,19 +198,19 @@ export function JobWizardPage() {
             <Field label="Job name" htmlFor="name"><Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} /></Field>
             <Field label="Schedule">
               <ScheduleEditor value={schedule} onChange={setSchedule} />
-              {v?.derived.nextRuns && <p className="text-xs text-slate-600 dark:text-slate-400">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
+              {v?.derived.nextRuns && <p className="text-xs text-muted">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
             </Field>
             <Field label="Who authorized this backup?" htmlFor="auth" hint='Required. e.g. "Me — my own repository" or "Team lead, email 2026-12-01".'>
               <Input id="auth" value={authorizedBy} onChange={(e) => setAuthorizedBy(e.target.value)} maxLength={200} />
             </Field>
-            <Field label="Note (optional)" htmlFor="note"><Textarea id="note" rows={2} value={authorizationNote} onChange={(e) => setAuthorizationNote(e.target.value)} maxLength={2000} /></Field>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={runImmediately} onChange={(e) => setRunImmediately(e.target.checked)} /> Run the first backup right away</label>
+            <Field label="Note" htmlFor="note" optional><Textarea id="note" rows={2} value={authorizationNote} onChange={(e) => setAuthorizationNote(e.target.value)} maxLength={2000} /></Field>
+            <Check checked={runImmediately} onChange={setRunImmediately} label="Run the first backup right away" />
 
-            <div className="rounded-md bg-white/40 p-4 text-sm dark:bg-white/5">
-              <p className="font-medium">Summary</p>
-              <p className="mt-1 font-mono text-xs">{sourceKind === 'local' ? local.info?.path : sourceName} → {destKind === 'git' ? gitDest.checked?.url : destName}</p>
-              <ul className="mt-2 space-y-0.5 font-mono text-xs">{mappings.map((m) => <li key={m.source}>{m.source} → {m.destination}</li>)}</ul>
-              <p className="mt-2 text-xs">{describeSchedule(schedule)}. Fast-forward only: if the destination ever has commits the source doesn't, GitVault stops and asks you. It never overwrites or deletes.</p>
+            <div className="rounded-lg border border-line bg-elevated p-4 text-sm">
+              <p className="font-semibold text-fg">Summary</p>
+              <p className="mt-1.5 break-all font-mono text-[12.5px] text-fg">{sourceKind === 'local' ? local.info?.path : sourceName} → {destKind === 'git' ? gitDest.checked?.url : destName}</p>
+              <ul className="mt-2 space-y-0.5 font-mono text-[12.5px] text-muted">{mappings.map((m) => <li key={m.source}>{m.source} → {m.destination}</li>)}</ul>
+              <p className="mt-3 text-[13px] leading-relaxed text-muted">{describeSchedule(schedule)}. Fast-forward only: if the destination ever has commits the source doesn't, GitVault stops and asks you. It never overwrites or deletes.</p>
             </div>
           </div>
         )}
@@ -198,10 +223,10 @@ export function JobWizardPage() {
         )}
         {saveError && <div className="mt-5"><Alert kind="error" title="Could not create the job">{saveError}</Alert></div>}
 
-        <div className="mt-6 flex justify-between border-t border-white/60 pt-4 dark:border-white/10">
-          <Button variant="secondary" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>
+        <div className="-mx-4 -mb-4 mt-6 flex justify-between rounded-b-card border-t border-line bg-elevated px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+          <Button variant="secondary" disabled={step === 0} onClick={() => setStep(step - 1)}><Icon name="chevronLeft" className="h-4 w-4" />Back</Button>
           {step < 3 ? (
-            <Button disabled={!canNext} onClick={() => setStep(step + 1)}>Next</Button>
+            <Button disabled={!canNext} onClick={() => setStep(step + 1)}>Next<Icon name="chevronRight" className="h-4 w-4" /></Button>
           ) : (
             <Button loading={saving} disabled={!v?.valid || validation.isFetching} onClick={() => void save()}>Create job</Button>
           )}
@@ -211,11 +236,16 @@ export function JobWizardPage() {
   );
 }
 
-function KindToggle<K extends string>({ value, onChange, options }: { value: K; onChange: (k: K) => void; options: [K, string][] }) {
+function KindToggle<K extends string>({ value, onChange, options, label }: { value: K; onChange: (k: K) => void; options: [K, string, IconName][]; label: string }) {
   return (
-    <div className="flex flex-wrap gap-2" role="radiogroup">
-      {options.map(([k, label]) => (
-        <Button key={k} size="sm" variant={value === k ? 'primary' : 'secondary'} role="radio" aria-checked={value === k} onClick={() => onChange(k)}>{label}</Button>
+    <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={label}>
+      {options.map(([k, text, icon]) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)}
+          className={cn('flex h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 text-left text-sm transition-colors',
+            value === k ? 'border-accent bg-accent-soft font-semibold text-fg' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-fg')}>
+          {text}
+          <Icon name={icon} className={cn('ml-auto h-4 w-4', value === k ? 'text-accent-text' : 'text-subtle')} />
+        </button>
       ))}
     </div>
   );
