@@ -1,19 +1,21 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import type { BranchResult, StepsResponse } from '@gitvault/contracts';
+import { Icon } from '../components/icons';
 import { RunStateBadge } from '../components/status';
-import { Alert, Badge, Button, Card, Loading, PageHeader, Table, Td, cn } from '../components/ui';
+import { useToast } from '../components/toast';
+import { Alert, Badge, Button, Card, ErrorState, Metric, PageHeader, SkeletonRows, Table, Td, cn, type Tone } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { dateTime, duration, shortSha, TRIGGER_TEXT, WARNING_TEXT } from '../lib/format';
 import { useRun } from '../lib/queries';
 
-const ACTION: Record<BranchResult['action'], { label: string; tone: 'green' | 'slate' | 'red' | 'blue' }> = {
-  create: { label: 'Created', tone: 'green' },
-  'fast-forward': { label: 'Updated', tone: 'green' },
-  noop: { label: 'Up to date', tone: 'slate' },
-  'needs-attention': { label: 'Needs attention', tone: 'red' },
-  error: { label: 'Error', tone: 'red' },
+const ACTION: Record<BranchResult['action'], { label: string; tone: Tone; icon: 'plus' | 'arrowRight' | 'check' | 'alert' | 'xCircle' }> = {
+  create: { label: 'Created', tone: 'success', icon: 'plus' },
+  'fast-forward': { label: 'Updated', tone: 'success', icon: 'arrowRight' },
+  noop: { label: 'Up to date', tone: 'neutral', icon: 'check' },
+  'needs-attention': { label: 'Needs attention', tone: 'danger', icon: 'alert' },
+  error: { label: 'Error', tone: 'danger', icon: 'xCircle' },
 };
 
 type Step = StepsResponse['items'][number];
@@ -45,13 +47,13 @@ function StepLog({ runId }: { runId: number }) {
   useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight }); }, [steps.length]);
 
   return (
-    <div ref={box} className="max-h-96 overflow-y-auto rounded-md bg-slate-900 p-3 font-mono text-xs leading-relaxed text-slate-200">
-      {error && <p className="text-red-400">{error}</p>}
-      {steps.length === 0 && <p className="text-slate-600 dark:text-slate-400">No log entries yet.</p>}
+    <div ref={box} tabIndex={0} role="log" aria-label="Run log" className="max-h-[28rem] overflow-y-auto rounded-b-card bg-log-bg px-4 py-3 font-mono text-[12.5px] leading-relaxed text-log-fg focus-visible:outline-offset-[-2px]">
+      {error && <p className="text-[#f0a3a3]">{error}</p>}
+      {steps.length === 0 && <p className="text-[#8d968f]">No log entries yet.</p>}
       {steps.map((s) => (
-        <div key={s.seq} className="flex gap-3">
-          <span className="shrink-0 text-slate-600 dark:text-slate-400">{new Date(s.at).toLocaleTimeString()}</span>
-          <span className={cn('whitespace-pre-wrap break-all', s.level === 'error' && 'text-red-400', s.level === 'warn' && 'text-amber-300')}>{s.message}</span>
+        <div key={s.seq} className="flex gap-4">
+          <span className="shrink-0 select-none tabular-nums text-[#7f8981]">{new Date(s.at).toLocaleTimeString()}</span>
+          <span className={cn('min-w-0 whitespace-pre-wrap break-all', s.level === 'error' && 'text-[#f0a3a3]', s.level === 'warn' && 'text-[#e8c07d]')}>{s.message}</span>
         </div>
       ))}
     </div>
@@ -59,60 +61,82 @@ function StepLog({ runId }: { runId: number }) {
 }
 
 export function RunDetailPage() {
-  const id = Number(useParams().id);
-  const q = useRun(id);
+  const ref = useParams().id ?? '';
+  const q = useRun(ref);
+  const navigate = useNavigate();
+  const id = q.data?.id ?? 0;
+  // An old numeric link (/runs/7): show the encrypted ref in the address bar instead.
+  const dataRef = q.data?.ref;
+  useEffect(() => { if (dataRef && dataRef !== ref) navigate(`/runs/${dataRef}`, { replace: true }); }, [dataRef, ref, navigate]);
   const qc = useQueryClient();
-  const cancel = useMutation({ mutationFn: () => api.post(`/runs/${id}/cancel`), onSuccess: () => void qc.invalidateQueries(), onError: (e) => alert(errorMessage(e)) });
+  const toast = useToast();
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/runs/${id}/cancel`),
+    onSuccess: () => { void qc.invalidateQueries(); toast.success('Queued run cancelled.'); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <Alert kind="error" title="Could not load the run">{errorMessage(q.error)}</Alert>;
+  if (q.isPending) return <Card flush><SkeletonRows rows={4} /></Card>;
+  if (q.isError) {
+    return (
+      <>
+        <PageHeader title="Run" back={{ to: '/runs', label: 'Backup history' }} />
+        <Card><ErrorState title="Could not load the run" error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} /></Card>
+      </>
+    );
+  }
   const r = q.data;
 
   return (
     <>
       <PageHeader
-        title={<span className="flex flex-wrap items-center gap-3">Run #{r.id} <RunStateBadge state={r.state} /></span>}
-        subtitle={<><Link to={`/jobs/${r.jobId}`} className="text-brand-700 hover:underline">{r.jobName}</Link> · {TRIGGER_TEXT[r.trigger]} · attempt {r.attempt}</>}
-        actions={r.state === 'queued' && <Button variant="secondary" loading={cancel.isPending} onClick={() => cancel.mutate()}>Cancel</Button>}
+        back={{ to: '/runs', label: 'Backup history' }}
+        title={<><span>Run <span className="font-mono">#{r.id}</span></span><RunStateBadge state={r.state} /></>}
+        meta={<>
+          <Link to={`/jobs/${r.jobRef}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-text hover:underline"><Icon name="repo" className="h-3.5 w-3.5" />{r.jobName}</Link>
+          <span className="text-[13px] text-muted">· {TRIGGER_TEXT[r.trigger]} · attempt {r.attempt}</span>
+        </>}
+        actions={r.state === 'queued' && <Button variant="secondary" loading={cancel.isPending} onClick={() => cancel.mutate()}><Icon name="close" className="h-4 w-4" />Cancel run</Button>}
       />
-      <div className="space-y-4">
+      <div className="space-y-5">
         {r.error && <Alert kind="error" title={r.error.code}>{r.error.message}</Alert>}
         {r.suggestedAction && <Alert kind="info" title="What to do">{r.suggestedAction}</Alert>}
-        {r.nextAttemptRunId && <Alert kind="info">A retry was scheduled: <Link to={`/runs/${r.nextAttemptRunId}`} className="font-medium underline">run #{r.nextAttemptRunId}</Link>.</Alert>}
+        {r.nextAttemptRunId && <Alert kind="info">A retry was scheduled: <Link to={`/runs/${r.nextAttemptRunRef}`} className="font-medium underline underline-offset-2">run #{r.nextAttemptRunId}</Link>.</Alert>}
 
-        <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          {[
-            ['Queued', dateTime(r.queuedAt)], ['Started', dateTime(r.startedAt)], ['Finished', dateTime(r.finishedAt)], ['Duration', duration(r.durationMs)],
-          ].map(([k, v]) => (
-            <div key={k} className="glass rounded-2xl px-3 py-2">
-              <div className="text-xs text-slate-600 dark:text-slate-400">{k}</div><div className="mt-0.5 font-medium">{v}</div>
-            </div>
-          ))}
-        </div>
+        <Card flush className="overflow-hidden">
+          <div className="hairline-grid grid grid-cols-2 lg:grid-cols-4">
+            <Metric label="Queued" value={<span className="text-sm font-medium">{dateTime(r.queuedAt)}</span>} />
+            <Metric label="Started" value={<span className="text-sm font-medium">{dateTime(r.startedAt)}</span>} />
+            <Metric label="Finished" value={<span className="text-sm font-medium">{dateTime(r.finishedAt)}</span>} />
+            <Metric label="Duration" value={<span className="text-sm font-medium">{duration(r.durationMs)}</span>} />
+          </div>
+        </Card>
 
-        <Card title="Branches">
-          {r.branches.length === 0 ? <p className="text-sm text-slate-600 dark:text-slate-400">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (
-            <Table head={['Branch', 'Result', 'Commits', 'Before → after', 'Verified']}>
+        <Card flush title="Branches">
+          {r.branches.length === 0 ? <p className="px-5 py-6 text-sm text-muted">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (
+            <Table head={['Branch', 'Result', 'New commits', 'Before → after', 'Verified']}>
               {r.branches.map((b) => (
-                <tr key={b.sourceBranch}>
-                  <Td>
-                    <span className="font-mono">{b.sourceBranch}</span> <span className="text-slate-500">→</span> <span className="font-mono">{b.destinationBranch}</span>
-                    {b.explanation && <p className="mt-1 max-w-xl text-xs text-slate-600 dark:text-slate-400">{b.explanation}</p>}
-                    {b.error && <p className="mt-1 text-xs text-red-600">{b.error.message}</p>}
-                    {b.warnings.map((w) => <p key={w} className="mt-1 text-xs text-amber-700 dark:text-amber-400">{WARNING_TEXT[w]}</p>)}
+                <tr key={b.sourceBranch} className="align-top">
+                  <Td className="max-w-xl">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono text-[12.5px]">
+                      <span className="text-fg">{b.sourceBranch}</span><Icon name="arrowRight" className="h-3 w-3 text-subtle" /><span className="text-muted">{b.destinationBranch}</span>
+                    </span>
+                    {b.explanation && <p className="mt-1 text-xs leading-relaxed text-muted">{b.explanation}</p>}
+                    {b.error && <p className="mt-1 text-xs text-danger-text">{b.error.message}</p>}
+                    {b.warnings.map((w) => <p key={w} className="mt-1 text-xs text-warning">{WARNING_TEXT[w]}</p>)}
                   </Td>
-                  <Td><Badge tone={ACTION[b.action].tone}>{ACTION[b.action].label}</Badge></Td>
-                  <Td>{b.commitsAdded ?? '—'}</Td>
-                  <Td className="whitespace-nowrap font-mono text-xs">{shortSha(b.oldDstTip)} → {shortSha(b.newDstTip ?? b.srcTip)}</Td>
-                  <Td>{b.verified ? <Badge tone="green">Yes</Badge> : <Badge>No</Badge>}</Td>
+                  <Td><Badge tone={ACTION[b.action].tone} icon={ACTION[b.action].icon}>{ACTION[b.action].label}</Badge></Td>
+                  <Td className="tabular-nums">{b.commitsAdded ?? '—'}</Td>
+                  <Td className="whitespace-nowrap font-mono text-[12px] text-muted">{shortSha(b.oldDstTip)} → <span className="text-fg">{shortSha(b.newDstTip ?? b.srcTip)}</span></Td>
+                  <Td>{b.verified ? <Badge tone="success" icon="checkCircle">Verified</Badge> : <Badge icon="minusCircle">No</Badge>}</Td>
                 </tr>
               ))}
             </Table>
           )}
         </Card>
 
-        <Card title="Log"><StepLog runId={r.id} key={r.state === 'queued' ? 'q' : 'r'} /></Card>
-        {r.previousRunId && <p className="text-sm text-slate-600 dark:text-slate-400">Previous attempt: <Link to={`/runs/${r.previousRunId}`} className="underline">run #{r.previousRunId}</Link></p>}
+        <Card flush title="Log"><StepLog runId={r.id} key={r.state === 'queued' ? 'q' : 'r'} /></Card>
+        {r.previousRunId && <p className="text-sm text-muted">Previous attempt: <Link to={`/runs/${r.previousRunRef}`} className="font-medium text-accent-text underline underline-offset-2">run #{r.previousRunId}</Link></p>}
       </div>
     </>
   );
