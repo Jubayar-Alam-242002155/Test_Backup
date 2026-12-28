@@ -8,6 +8,8 @@ export interface SecretCipher {
   readonly keyId: string;
   encrypt(plaintext: string, aad: string): string;
   decrypt(envelope: string, aad: string): string;
+  /** A 32-byte subkey of the current master key for another purpose (HKDF-SHA256, `info` names the purpose). */
+  deriveKey(info: string): Buffer;
 }
 
 export interface PasswordHasher {

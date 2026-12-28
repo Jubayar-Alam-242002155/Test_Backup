@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { SecretCipher } from '../../ports';
 
@@ -21,6 +21,10 @@ export class AesGcmCipher implements SecretCipher {
     if (key.length !== 32) throw new Error('Master key must be exactly 32 bytes.');
     this.keyId = keyIdOf(key);
     this.keys = new Map([[this.keyId, key], ...previousKeys.map((k) => [keyIdOf(k), k] as [string, Buffer])]);
+  }
+
+  deriveKey(info: string): Buffer {
+    return Buffer.from(hkdfSync('sha256', this.keys.get(this.keyId)!, Buffer.alloc(0), info, 32));
   }
 
   static fromFile(path: string): AesGcmCipher {
