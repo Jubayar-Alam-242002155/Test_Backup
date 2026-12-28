@@ -144,3 +144,4 @@ Schema change: edit `packages/core/src/adapters/db/schema.ts`, then `npm run db:
 | Start fails: "MySQL refused the login" | Wrong `DB_USERNAME`/`DB_PASSWORD` in `.env` |
 | Start fails: database "gitvault" does not exist | The MySQL user may not create databases: create `gitvault` in phpMyAdmin (collation `utf8mb4_bin`) or grant CREATE |
 | "MySQL … is too old" | GitVault needs MySQL 8.0.16+ (CHECK constraints) or MariaDB 10.5+ |
+| "The database … already has tables … but GitVault was never set up in it" | An earlier first start stopped halfway (MySQL can't undo `CREATE TABLE`). If the database is only for GitVault, drop it (phpMyAdmin → Operations → Drop the database) and start again; otherwise set `DB_DATABASE` to a new name. GitVault never drops tables by itself |
