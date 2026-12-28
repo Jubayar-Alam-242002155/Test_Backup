@@ -124,6 +124,11 @@ function assertDbName(name: string): void {
   if (!DB_NAME.test(name)) throw new Error(`DB_DATABASE "${name}" is not a valid database name (letters, digits, _ and $ only).`);
 }
 
+/** True when the MySQL server is on this computer, so the connection never crosses a network. */
+export function isLoopbackHost(host: string): boolean {
+  return host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
 function poolFor(config: DbConfig, withDatabase: boolean): Pool {
   return mysql.createPool({
     host: config.host,
@@ -131,6 +136,9 @@ function poolFor(config: DbConfig, withDatabase: boolean): Pool {
     user: config.user,
     password: config.password,
     ...(withDatabase ? { database: config.database } : {}),
+    // MySQL 8's default login (caching_sha2_password) needs the server's public key when there is no TLS.
+    // Fetching it is only safe where nobody can tamper with the traffic: on this computer.
+    allowPublicKeyRetrieval: isLoopbackHost(config.host),
     timezone: 'Z', // every DATETIME is UTC
     charset: 'utf8mb4',
     connectionLimit: config.connectionLimit ?? 10,

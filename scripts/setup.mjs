@@ -54,7 +54,9 @@ if (!/^[A-Za-z0-9_$]{1,64}$/.test(db.database)) {
 }
 try {
   const { default: mysql } = await import('mysql2/promise');
-  const conn = await mysql.createConnection({ host: db.host, port: db.port, user: db.user, password: db.password });
+  // Same rule as isLoopbackHost() in packages/core: MySQL 8's default login needs this, and it is only safe on this computer.
+  const allowPublicKeyRetrieval = db.host === 'localhost' || db.host === '::1' || /^127(\.\d{1,3}){3}$/.test(db.host);
+  const conn = await mysql.createConnection({ host: db.host, port: db.port, user: db.user, password: db.password, allowPublicKeyRetrieval });
   try {
     await conn.query('CREATE DATABASE IF NOT EXISTS ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_bin', [db.database]);
     console.log(`✓ MySQL reachable at ${db.host}:${db.port}; database "${db.database}" is ready`);
